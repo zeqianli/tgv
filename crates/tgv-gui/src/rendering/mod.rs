@@ -7,6 +7,7 @@ mod coordinate;
 mod coverage;
 pub(crate) mod cytoband;
 mod menu;
+pub use menu::TextPopupLayout;
 mod sequence;
 mod sidebar;
 mod status_bar;

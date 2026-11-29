@@ -173,7 +173,7 @@ Insert mode types no text, so it takes vim's editing keys. Counts come first, as
 
 ### Search mode
 
-With HGVS data prepared, `/` also accepts RefSeq genomic and transcript expressions, and gene-based coding or protein positions, such as `NC_000012.12:g.25245350`, `NM_004985.5:c.35G>A`, and `KRAS:p.12`. HGVS search uses local hg38 or hg19 data and may take several seconds to load it on first use. Gene searches use the preferred transcript in the configured gene track.
+With HGVS data prepared, `/` also accepts RefSeq genomic and transcript expressions, and gene-based coding or protein positions, such as `NC_000012.12:g.25245350`, `NM_004985.5:c.35G>A`, and `KRAS:p.12`. HGVS search uses local hg38 or hg19 data. Loading it takes a few seconds, in the background; a search made while it loads runs once it is ready. Gene searches use the preferred transcript in the configured gene track.
 
 | Command | Notes | Example |
 |---------|-------------|---------|
@@ -223,8 +223,30 @@ Session files don't save whether a track is expanded.
 Hover over a track for details on the message line: genes and exons, reference
 bases, coverage, variants, BED features, and reads. Over a read, it shows the
 position, read name, CIGAR, and MAPQ, plus the read's base and base quality
-there when each column shows one base. Click a read to see its SAM record;
-press `Esc` to close it. Other keys and clicks are ignored while it is open.
+there when each column shows one base. Click a read to see its SAM record,
+a variant to see its VCF fields, or a BED feature to see its columns;
+press `Esc` to close it. A popup taller than the screen scrolls with the mouse wheel,
+`j`/`k` or the arrow keys, `Ctrl-d`/`Ctrl-u` for half a page, `Space`/`Page Down` and
+`Page Up` for a page, and `g` or `G` for the top or the bottom. Other keys and clicks are
+ignored while it is open.
+
+### HGVS annotation of variants
+
+On hg38 and hg19, variant tracks are annotated with HGVS automatically. Hovering a variant
+shows the HGVS on one transcript only: its gene, transcript, coding change, protein change, and
+genomic change on the message line, such as
+`KRAS (NM_004985.5) c.35G>A p.(Gly12Asp)  g.25245350C>T`. A variant outside genes shows only the
+genomic change. The transcript shown is the gene track's preferred transcript when the variant is
+on it, and otherwise the first overlapping transcript. Click the variant to see every overlapping
+transcript, grouped by gene, with the preferred one marked. Multiallelic records are annotated per alternate allele, and the popup warns when REF
+doesn't match the reference genome.
+
+Annotation needs the HGVS data that `tgv download hg38` (or `hg19`) prepares, about 6 GB.
+Without it, the message line and popup say how to prepare it. The data loads in the background
+once a variant track is open, which takes a few seconds; until then, the message line and popup
+say it is loading. Each variant is annotated when you hover or click it, and nothing is saved.
+Symbolic alleles, such as `<DEL>`, and contigs without a RefSeq accession, such as alternate or
+unplaced contigs, are not annotated.
 
 Alignment tracks follow IGV's defaults: duplicate and QC-fail reads are hidden,
 reads with MAPQ 0 are drawn in a darker gray, and mismatched bases with a base

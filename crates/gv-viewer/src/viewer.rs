@@ -21,7 +21,7 @@ use crate::{
 use gv_core::{
     bed::BedEditKind,
     gene::GeneSchema,
-    hgvs::{Engine, GenomicSpan},
+    hgvs::{Engine, GenomicSpan, HgvsStatus},
     message::{AlignmentDisplayOption, FeatureSource, Movement, Zoom},
     prelude::*,
     settings::file_name,
@@ -33,10 +33,12 @@ use gv_session::{
 };
 use itertools::Itertools;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
+    sync::Arc,
     time::{Instant, SystemTime},
 };
+use tokio::sync::mpsc;
 
 const NO_ACTIVE_SESSION_MESSAGE: &str = "No active session. Use :ws NAME or :ws PATH to save.";
 
@@ -64,6 +66,11 @@ pub enum Effect {
     RowsChanged,
     /// The scene changed, so pointer state from the old scene is stale.
     SceneChanged,
+}
+
+pub enum Wake {
+    Request(Option<Request>),
+    HgvsLoaded(Result<Arc<Engine>, String>),
 }
 
 /// Files to open after the next frame, and where their tracks go.
@@ -113,7 +120,10 @@ pub struct Viewer<Z: Scale> {
     /// Sends requests to this viewer, for agents and tests.
     pub session: SessionHandle,
     requests: Requests,
-    hgvs: Option<Engine>,
+    pub hgvs: HgvsStatus,
+    hgvs_sender: mpsc::UnboundedSender<Result<Arc<Engine>, String>>,
+    hgvs_loaded: mpsc::UnboundedReceiver<Result<Arc<Engine>, String>>,
+    pending_hgvs_search: Option<(String, String)>,
 
     pub scene: Scene,
 
@@ -166,6 +176,7 @@ impl<Z: Scale> Viewer<Z> {
         );
 
         let (session, requests) = Session::channel();
+        let (hgvs_sender, hgvs_loaded) = mpsc::unbounded_channel();
         let mut viewer = Self {
             exit: false,
             kind,
@@ -184,7 +195,10 @@ impl<Z: Scale> Viewer<Z> {
             pending_open: None,
             session,
             requests,
-            hgvs: None,
+            hgvs: HgvsStatus::probe(&settings.core.reference, &settings.core.cache_dir),
+            hgvs_sender,
+            hgvs_loaded,
+            pending_hgvs_search: None,
             settings,
             keyboard_state: KeyboardState::default(),
             scene: Scene::Main,
@@ -236,17 +250,79 @@ impl<Z: Scale> Viewer<Z> {
         self.requests.recv().await
     }
 
+    pub async fn next_wake(&mut self) -> Wake {
+        tokio::select! {
+            request = self.requests.recv() => Wake::Request(request),
+            Some(loaded) = self.hgvs_loaded.recv() => Wake::HgvsLoaded(loaded),
+        }
+    }
+
+    pub async fn wake(&mut self, wake: Wake) -> Option<Vec<RenderEvent>> {
+        match wake {
+            Wake::Request(request) => Some(self.serve(request?).await),
+            Wake::HgvsLoaded(loaded) => {
+                Some(self.hgvs_loaded(loaded).await.unwrap_or_else(|error| {
+                    self.dataset.view.messages = vec![error.to_string()];
+                    vec![RenderEvent::Area(AreaType::Error)]
+                }))
+            }
+        }
+    }
+
+    fn load_hgvs(&mut self) {
+        if !matches!(self.hgvs, HgvsStatus::Idle) {
+            return;
+        }
+        self.hgvs = HgvsStatus::Loading;
+        let reference = self.settings.core.reference.clone();
+        let cache_dir = self.settings.core.cache_dir.clone();
+        let sender = self.hgvs_sender.clone();
+        log::info!("Loading HGVS data for {reference}");
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let loaded = Engine::load(&reference, &cache_dir)
+                .map(Arc::new)
+                .map_err(|error| error.to_string());
+            if let Ok(engine) = &loaded {
+                let _ = engine.annotate("chr1", 1_000_000, "G", "A", &HashSet::new());
+            }
+            log::info!(
+                "HGVS data loaded: ok={} elapsed_ms={}",
+                loaded.is_ok(),
+                started.elapsed().as_millis()
+            );
+            let _ = sender.send(loaded);
+        });
+    }
+
+    async fn hgvs_loaded(
+        &mut self,
+        loaded: Result<Arc<Engine>, String>,
+    ) -> Result<Vec<RenderEvent>, crate::Error> {
+        self.hgvs = match loaded {
+            Ok(engine) => HgvsStatus::Ready(engine),
+            Err(error) => {
+                log::warn!("Failed to load HGVS data: {error}");
+                HgvsStatus::Failed(error)
+            }
+        };
+        match self.pending_hgvs_search.take() {
+            Some((accession, description)) => Ok(self
+                .handle(vec![Action::Navigate(NavigationAction::Hgvs {
+                    accession,
+                    description,
+                })])
+                .await?),
+            None => Ok(Vec::new()),
+        }
+    }
+
     async fn resolve_hgvs_search(
         &mut self,
+        engine: &Engine,
         accession: String,
         description: &str,
     ) -> Result<GenomicSpan, crate::Error> {
-        if self.hgvs.is_none() {
-            self.hgvs = Some(Engine::load(
-                &self.settings.core.reference,
-                &self.settings.core.cache_dir,
-            )?);
-        }
         let is_accession = ["NC_", "NT_", "NW_", "NM_", "NR_", "XM_", "XR_", "ENST"]
             .iter()
             .any(|prefix| accession.starts_with(prefix));
@@ -273,11 +349,7 @@ impl<Z: Scale> Viewer<Z> {
                     ))
                 })?
         };
-        Ok(self
-            .hgvs
-            .as_ref()
-            .expect("HGVS engine was loaded")
-            .locate(&accession, description)?)
+        Ok(engine.locate(&accession, description)?)
     }
 
     /// Serves the next session request, for hosts that drive the viewer without an event loop.
@@ -494,28 +566,48 @@ impl<Z: Scale> Viewer<Z> {
                 Action::Navigate(NavigationAction::Hgvs {
                     accession,
                     description,
-                }) => match self.resolve_hgvs_search(accession, &description).await {
-                    Ok(span) => {
-                        self.dataset.view.messages.clear();
-                        render_events.push(RenderEvent::Area(AreaType::Error));
-                        if span.end > span.start {
+                }) => {
+                    let HgvsStatus::Ready(engine) = &self.hgvs else {
+                        self.load_hgvs();
+                        match &self.hgvs {
+                            HgvsStatus::Loading => {
+                                self.pending_hgvs_search = Some((accession, description));
+                                messages.push(
+                                    "Loading HGVS data. The search runs when it is ready."
+                                        .to_string(),
+                                );
+                            }
+                            status => messages.push(status.help().join(" ")),
+                        }
+                        continue;
+                    };
+                    let engine = Arc::clone(engine);
+                    match self
+                        .resolve_hgvs_search(&engine, accession, &description)
+                        .await
+                    {
+                        Ok(span) => {
+                            self.dataset.view.messages.clear();
+                            render_events.push(RenderEvent::Area(AreaType::Error));
+                            if span.end > span.start {
+                                actions.push_front(
+                                    Zoom::Fit {
+                                        bases: span.end - span.start + 1,
+                                    }
+                                    .into(),
+                                );
+                            }
                             actions.push_front(
-                                Zoom::Fit {
-                                    bases: span.end - span.start + 1,
-                                }
+                                Movement::ContigNamePosition(
+                                    span.contig,
+                                    span.start + (span.end - span.start) / 2,
+                                )
                                 .into(),
                             );
                         }
-                        actions.push_front(
-                            Movement::ContigNamePosition(
-                                span.contig,
-                                span.start + (span.end - span.start) / 2,
-                            )
-                            .into(),
-                        );
+                        Err(error) => messages.push(error.to_string()),
                     }
-                    Err(error) => messages.push(error.to_string()),
-                },
+                }
                 Action::Navigate(NavigationAction::Move(movement)) => {
                     self.apply_movement(movement).await?;
                     render_events.push(RenderEvent::AllTracks);
@@ -994,6 +1086,43 @@ impl<Z: Scale> Viewer<Z> {
                     let items = self.menu_items(target)?;
                     if !items.is_empty() {
                         self.effects.push(Effect::ShowContextMenu { items, anchor });
+                        render_events.push(RenderEvent::All);
+                    }
+                }
+                Action::Interaction(InteractionAction::OpenFeatureDetails {
+                    track,
+                    contig_index,
+                    left,
+                    right,
+                    y,
+                }) => {
+                    let popup = match self.dataset.tracks.get(track).repository_index {
+                        RepositoryFileIndex::Variant(index) => TextPopup::variant_details(
+                            &self.dataset.view,
+                            &self.hgvs,
+                            index,
+                            contig_index,
+                            left,
+                            right,
+                            y,
+                        )?,
+                        RepositoryFileIndex::Bed(index) => TextPopup::bed_details(
+                            &self.dataset.view,
+                            index,
+                            contig_index,
+                            left,
+                            right,
+                            y,
+                        )?,
+                        _ => {
+                            return Err(gv_core::Error::StateError(format!(
+                                "Track {track} has no feature details."
+                            ))
+                            .into());
+                        }
+                    };
+                    if !popup.rows.is_empty() {
+                        self.effects.push(Effect::ShowPopup(popup));
                         render_events.push(RenderEvent::All);
                     }
                 }
@@ -1628,6 +1757,9 @@ impl<Z: Scale> Viewer<Z> {
             "Finished evaluating data loads: display_region={:?}",
             region
         );
+        if !self.dataset.view.variants.is_empty() {
+            self.load_hgvs();
+        }
         Ok(())
     }
 }

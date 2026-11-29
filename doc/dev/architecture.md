@@ -187,6 +187,12 @@ Actions are grouped into navigation, input, editing, track, session, and interac
 
 Some actions only a front end can apply, such as a layout change or closing a menu. They are `Action::Ui`, and `Viewer::handle` leaves them as `Effect`s, with the context menus and popups it builds, for the front end to take with `Viewer::take_effects`.
 
+### HGVS engine
+
+Loading HGVS data takes seconds, so it doesn't happen inside `Viewer::handle`. Once a variant track is open, `Viewer::load_data` runs `Engine::load` on its own thread, then annotates one dummy variant to warm the engine's caches. The result comes back on a channel that the viewer owns. Front ends wait on `Viewer::next_wake`, which yields either a session request or the loaded engine, and pass it to `Viewer::wake`. A search made while the engine loads is kept and replayed once it is ready.
+
+`HgvsStatus` is the only HGVS state: not prepared, unsupported, idle, loading, failed, or `Ready(Arc<Engine>)`. `Viewer::hgvs` holds it, and each GUI `Frame` carries a clone. Annotation is stateless. The hover text and the variant popup call `Engine::annotate` for the variant they describe, which takes milliseconds, and keep nothing. The gene track's transcripts in the variant's span are passed in as the preferred transcripts.
+
 An agent's view request becomes actions. `Viewer::serve_view` validates the request, translates it into actions, and applies them with `Viewer::handle`, the same path key presses take. It then replies with the result:
 
 ```text

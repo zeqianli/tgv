@@ -15,6 +15,14 @@ pub enum InteractionAction {
 
     /// Shows the SAM record of a read in a popup.
     OpenReadDetails { track: TrackId, read_id: usize },
+
+    OpenFeatureDetails {
+        track: TrackId,
+        contig_index: usize,
+        left: u64,
+        right: u64,
+        y: u64,
+    },
 }
 
 /// A point on the screen, in the front end's units: a terminal cell, or a pixel.

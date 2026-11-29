@@ -7,9 +7,12 @@ use gv_core::prelude::*;
 use gv_core::{
     alignment::{BaseCoverage, ReadBase},
     gene::{GeneSchema, GeneSegmentSchema, query_segments},
+    hgvs::{Engine, HgvsSkip, HgvsStatus, VariantHgvs},
+    intervals::IntervalTable,
     stacking::filter_rows,
 };
 use itertools::Itertools;
+use std::collections::HashSet;
 
 /// The read drawn at row `y` of an alignment track over `left..=right`, by read ID.
 pub fn read_at(
@@ -168,8 +171,36 @@ pub fn describe_coverage(
 }
 
 /// Each variant under the pointer.
+pub fn variant_hgvs(
+    state: &State,
+    engine: &Engine,
+    contig_index: usize,
+    start: u64,
+    reference: &str,
+    alternate: &str,
+) -> Result<Result<VariantHgvs, HgvsSkip>, crate::Error> {
+    let end = start + reference.len().max(1) as u64 - 1;
+    let preferred = state
+        .track
+        .query(contig_index, start, end)?
+        .column(GeneSchema::ID)?
+        .str()?
+        .iter()
+        .flatten()
+        .map(|id| id.split('.').next().unwrap_or(id).to_string())
+        .collect::<HashSet<_>>();
+    Ok(engine.annotate(
+        &state.contig_header.contigs[contig_index].name,
+        start,
+        reference,
+        alternate,
+        &preferred,
+    ))
+}
+
 pub fn describe_variants(
     state: &State,
+    hgvs: &HgvsStatus,
     index: usize,
     contig_index: usize,
     left: u64,
@@ -177,12 +208,35 @@ pub fn describe_variants(
     y: u64,
 ) -> Result<Vec<String>, crate::Error> {
     let contig = &state.contig_header.contigs[contig_index].name;
-    Ok(state.variants[index]
+    state.variants[index]
         .variants(contig_index, left, right, y..y + 1)?
         .into_iter()
         .map(|variant| {
-            format!(
-                "Variant: {}:{} {}>{} QUAL={}",
+            let annotation = match hgvs {
+                HgvsStatus::Ready(engine) => variant
+                    .alternates
+                    .iter()
+                    .map(|alternate| {
+                        Ok(
+                            match variant_hgvs(
+                                state,
+                                engine,
+                                contig_index,
+                                variant.start,
+                                &variant.reference,
+                                alternate,
+                            )? {
+                                Ok(annotation) => annotation.summary(),
+                                Err(skip) => skip.to_string(),
+                            },
+                        )
+                    })
+                    .collect::<Result<Vec<_>, crate::Error>>()?
+                    .join(" | "),
+                status => status.short().unwrap_or_default(),
+            };
+            Ok(format!(
+                "Variant: {}:{} {}>{} QUAL={}  {annotation}",
                 contig,
                 variant.start,
                 variant.reference,
@@ -190,9 +244,9 @@ pub fn describe_variants(
                 variant
                     .quality
                     .map_or_else(|| "?".to_string(), |quality| quality.to_string()),
-            )
+            ))
         })
-        .collect())
+        .collect()
 }
 
 /// Each BED feature under the pointer.

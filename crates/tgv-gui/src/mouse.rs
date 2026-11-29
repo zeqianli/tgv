@@ -250,6 +250,26 @@ impl MouseState {
             actions.push(
                 Action::Interaction(InteractionAction::OpenReadDetails { track, read_id }).into(),
             );
+        } else if !self.dragged
+            && let Some(DragTarget::Area(
+                area_type @ (AreaType::Variant(track) | AreaType::Bed(track)),
+            )) = self.drag_target
+            && let HoveringAreaType::Track(track_index) = layout.get_area_type_at_position(x, y)
+            && let (current, area) = &layout.areas[track_index]
+            && *current == area_type
+            && let Some(row) = feature_row_at(view, &area_type, FocusTarget::Track(track), area, y)
+        {
+            let (left, right) = view.bases_at(x, area);
+            actions.push(
+                Action::Interaction(InteractionAction::OpenFeatureDetails {
+                    track,
+                    contig_index: view.viewport.focus.contig_index,
+                    left,
+                    right,
+                    y: row,
+                })
+                .into(),
+            );
         }
         self.drag_target = None;
         Ok(actions)
@@ -355,9 +375,15 @@ impl MouseState {
             AreaType::Variant(id) => {
                 let index = layout.track_registry.variant_index(*id)?;
                 match feature_row_at(view, area_type, FocusTarget::Track(*id), area, y) {
-                    Some(row) => {
-                        hover::describe_variants(state, index, contig_index, left, right, row)?
-                    }
+                    Some(row) => hover::describe_variants(
+                        state,
+                        &frame.hgvs,
+                        index,
+                        contig_index,
+                        left,
+                        right,
+                        row,
+                    )?,
                     None => Vec::new(),
                 }
             }

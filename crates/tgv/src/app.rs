@@ -20,18 +20,21 @@ use crate::{
     layout::{AreaType, MainLayout, ResolvedMainLayout},
     menu::ContextMenu,
     mouse::MouseState,
-    rendering::TrackFocus,
+    rendering::{TextPopupLayout, TrackFocus},
     settings::Settings,
 };
 use gv_session::ViewerKind;
 use gv_viewer::{
     layout::RenderEvent,
     message::{FocusTarget, SessionAction, UiAction, UpdateLayoutAction},
-    popup::TextPopup,
+    popup::{PopupScroll, TextPopup},
     prelude::*,
     prepare::rows,
+    viewer::Wake,
 };
 use std::{sync::Arc, time::Duration};
+
+const POPUP_WHEEL_LINES: isize = 3;
 
 pub struct App {
     /// The dataset, the viewport, the focus, and the modes, shared with the GUI.
@@ -122,10 +125,8 @@ impl App {
                     Some(event) => vec![event],
                     None => break,
                 },
-                request = self.viewer.next_request() => {
-                    if let Some(request) = request {
-                        render_events.extend(self.serve(request).await);
-                    }
+                wake = self.viewer.next_wake() => {
+                    render_events.extend(self.wake(wake).await);
                     continue;
                 }
             };
@@ -167,14 +168,20 @@ impl App {
                             .await
                     }
 
+                    Ok(Event::Key(key_event))
+                        if key_event.kind == KeyEventKind::Press
+                            && self.popup.is_some()
+                            && key_event.code != event::KeyCode::Esc =>
+                    {
+                        Ok(key_from_event(*key_event)
+                            .and_then(PopupScroll::from_key)
+                            .map_or_else(Vec::new, |scroll| self.scroll_popup(scroll)))
+                    }
+
                     Ok(Event::Key(key_event)) if key_event.kind == KeyEventKind::Press => {
                         self.mouse_state.last_hover = None;
                         let actions = if self.popup.is_some() {
-                            if key_event.code == event::KeyCode::Esc {
-                                vec![UiAction::ClosePopup.into()]
-                            } else {
-                                Vec::new()
-                            }
+                            vec![UiAction::ClosePopup.into()]
                         } else if self.context_menu.is_some() {
                             // The menu is mouse-only. Escape closes it, and other keys wait.
                             if key_event.code == event::KeyCode::Esc {
@@ -194,12 +201,26 @@ impl App {
                         self.handle(actions).await // TODO: this should not error out?
                     }
 
+                    Ok(Event::Mouse(mouse_event))
+                        if self.viewer.scene == Scene::Main && self.popup.is_some() =>
+                    {
+                        Ok(match mouse_event.kind {
+                            event::MouseEventKind::ScrollDown => {
+                                self.scroll_popup(PopupScroll::Lines(POPUP_WHEEL_LINES))
+                            }
+                            event::MouseEventKind::ScrollUp => {
+                                self.scroll_popup(PopupScroll::Lines(-POPUP_WHEEL_LINES))
+                            }
+                            _ => Vec::new(),
+                        })
+                    }
+
                     Ok(Event::Mouse(mouse_event)) if self.viewer.scene == Scene::Main => {
                         let actions = match &mut self.context_menu {
-                            _ if self.popup.is_some() => Vec::new(),
                             Some(menu) => menu.handle_mouse_event(*mouse_event),
                             None => self.mouse_state.handle_mouse_event(
                                 &self.viewer.dataset.view,
+                                &self.viewer.hgvs,
                                 &self.resolved_layout,
                                 &self.viewer.viewport,
                                 *mouse_event,
@@ -301,6 +322,32 @@ impl App {
             Some(request) => self.serve(request).await,
             None => Vec::new(),
         }
+    }
+
+    fn scroll_popup(&mut self, scroll: PopupScroll) -> Vec<RenderEvent> {
+        let Some(popup) = &mut self.popup else {
+            return Vec::new();
+        };
+        let layout = TextPopupLayout::new(self.resolved_layout.terminal_area, popup);
+        if popup.scroll_by(scroll, layout.visible, layout.lines.len()) {
+            vec![RenderEvent::All]
+        } else {
+            Vec::new()
+        }
+    }
+
+    async fn wake(&mut self, wake: Wake) -> Vec<RenderEvent> {
+        let Some(mut render_events) = self.viewer.wake(wake).await else {
+            return Vec::new();
+        };
+        match self.apply_effects().await {
+            Ok(events) => render_events.extend(events),
+            Err(error) => {
+                self.viewer.dataset.view.messages = vec![format!("{error}")];
+                render_events.push(RenderEvent::Area(AreaType::Error));
+            }
+        }
+        render_events
     }
 
     /// Serves a session request and returns the areas to redraw.

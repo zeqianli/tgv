@@ -371,6 +371,7 @@ Scope: region. Key: `track_id`, `row_id`.
 | `alternate` | `list[str]` | The alternate alleles. |
 | `quality_score` | `f32` | The VCF QUAL, or null. |
 | `filters` | `list[str]` | The VCF FILTER values, such as `PASS`. |
+| `info` | `str` | The VCF INFO field as written in the file, such as `DP=14;AF=0.5`, or null. |
 
 ### `bed`
 

@@ -1,8 +1,10 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferro_hgvs::data::projection::Projector;
 use ferro_hgvs::prepare::{PrepareConfig, prepare_references};
+use ferro_hgvs::reference::ReferenceProvider;
 use ferro_hgvs::reference::multi_fasta::MultiFastaProvider;
 use ferro_hgvs::{HgvsVariant, VariantProjector, parse_hgvs};
 
@@ -64,6 +66,120 @@ fn unsupported(reference: &Reference) -> Error {
     ))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptHgvs {
+    pub gene: Option<String>,
+    pub accession: String,
+    pub description: String,
+    pub protein: Option<String>,
+    pub preferred: bool,
+}
+
+impl TranscriptHgvs {
+    pub fn label(&self) -> String {
+        let gene = self.gene.as_deref().unwrap_or("-");
+        match &self.protein {
+            Some(protein) => format!("{gene} ({}) {} {protein}", self.accession, self.description),
+            None => format!("{gene} ({}) {}", self.accession, self.description),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariantHgvs {
+    pub genomic_accession: String,
+    pub genomic: String,
+    pub transcripts: Vec<TranscriptHgvs>,
+    pub reference_mismatch: Option<String>,
+}
+
+impl VariantHgvs {
+    pub fn summary(&self) -> String {
+        let mismatch = match &self.reference_mismatch {
+            Some(genome) => format!("  (REF differs from the genome: {genome})"),
+            None => String::new(),
+        };
+        match self.transcripts.first() {
+            Some(transcript) => format!("{}  {}{mismatch}", transcript.label(), self.genomic),
+            None => format!("{}{mismatch}", self.genomic),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HgvsSkip {
+    #[error("HGVS doesn't describe symbolic alleles")]
+    SymbolicAllele,
+    #[error("HGVS: {contig} has no RefSeq accession")]
+    UnmappedContig { contig: String },
+    #[error("HGVS failed: {0}")]
+    Failed(String),
+}
+
+#[derive(Clone, Default)]
+pub enum HgvsStatus {
+    Unsupported(Reference),
+    NotPrepared {
+        reference: Reference,
+        dir: PathBuf,
+    },
+    #[default]
+    Idle,
+    Loading,
+    Ready(Arc<Engine>),
+    Failed(String),
+}
+
+impl HgvsStatus {
+    pub fn probe(reference: &Reference, cache_dir: &str) -> Self {
+        if !matches!(reference, Reference::Hg38 | Reference::Hg19) {
+            return Self::Unsupported(reference.clone());
+        }
+        let dir = data_dir(reference, cache_dir);
+        if dir.join("manifest.json").is_file() {
+            Self::Idle
+        } else {
+            Self::NotPrepared {
+                reference: reference.clone(),
+                dir,
+            }
+        }
+    }
+
+    pub fn short(&self) -> Option<String> {
+        match self {
+            Self::Unsupported(_) => Some("HGVS needs hg38 or hg19".to_string()),
+            Self::NotPrepared { reference, .. } => {
+                Some(format!("HGVS not prepared: run `tgv download {reference}`"))
+            }
+            Self::Idle | Self::Loading => Some("HGVS: loading data…".to_string()),
+            Self::Ready(_) => None,
+            Self::Failed(_) => Some("HGVS unavailable (click for details)".to_string()),
+        }
+    }
+
+    pub fn help(&self) -> Vec<String> {
+        match self {
+            Self::Unsupported(reference) => vec![
+                format!("HGVS is only available for hg38 and hg19, not {reference}."),
+                "Start tgv with one of them, such as `tgv -g hg38`.".to_string(),
+            ],
+            Self::NotPrepared { reference, dir } => vec![
+                format!("HGVS data for {reference} is not in {}.", dir.display()),
+                format!("Run `tgv download {reference}` once (about 6 GB), then restart tgv."),
+            ],
+            Self::Idle | Self::Loading => {
+                vec!["HGVS data is loading. Open this popup again in a few seconds.".to_string()]
+            }
+            Self::Ready(_) => Vec::new(),
+            Self::Failed(error) => vec![
+                format!("HGVS data failed to load: {error}"),
+                "Run `tgv download <reference>` again to repair it, then restart tgv.".to_string(),
+            ],
+        }
+    }
+}
+
 pub struct Engine {
     chromosomes: &'static [(&'static str, &'static str)],
     provider: Arc<MultiFastaProvider>,
@@ -96,6 +212,119 @@ impl Engine {
             chromosomes,
             projector: VariantProjector::new(Projector::new(cdot), provider.clone()),
             provider,
+        })
+    }
+
+    pub fn annotate(
+        &self,
+        contig: &str,
+        start: u64,
+        reference: &str,
+        alternate: &str,
+        preferred: &HashSet<String>,
+    ) -> Result<VariantHgvs, HgvsSkip> {
+        if alternate.is_empty()
+            || alternate.starts_with('<')
+            || alternate.contains(['[', ']', '*', '.'])
+        {
+            return Err(HgvsSkip::SymbolicAllele);
+        }
+        let failed = |error: ferro_hgvs::FerroError| HgvsSkip::Failed(error.to_string());
+        let bare = contig.strip_prefix("chr").unwrap_or(contig);
+        let bare = if bare == "MT" { "M" } else { bare };
+        let accession = self
+            .chromosomes
+            .iter()
+            .find(|(_, chromosome)| *chromosome == bare)
+            .map(|(accession, _)| *accession)
+            .ok_or_else(|| HgvsSkip::UnmappedContig {
+                contig: contig.to_string(),
+            })?;
+        let reference = reference.to_ascii_uppercase();
+        let alternate = alternate.to_ascii_uppercase();
+        let prefix = reference
+            .bytes()
+            .zip(alternate.bytes())
+            .take_while(|(reference, alternate)| reference == alternate)
+            .count();
+        let suffix = reference[prefix..]
+            .bytes()
+            .rev()
+            .zip(alternate[prefix..].bytes().rev())
+            .take_while(|(reference, alternate)| reference == alternate)
+            .count();
+        let deleted = &reference[prefix..reference.len() - suffix];
+        let inserted = &alternate[prefix..alternate.len() - suffix];
+        let first = start + prefix as u64;
+        let last = first + deleted.len() as u64 - 1;
+        let span = if deleted.len() == 1 {
+            first.to_string()
+        } else {
+            format!("{first}_{last}")
+        };
+        let edit = match (deleted.len(), inserted.len()) {
+            (0, 0) => return Err(HgvsSkip::Failed("ALT is the same as REF".to_string())),
+            (1, 1) => format!("{first}{deleted}>{inserted}"),
+            (_, 0) => format!("{span}del"),
+            (0, _) if first > 1 => format!("{}_{first}ins{inserted}", first - 1),
+            (0, _) => return Err(HgvsSkip::Failed("insertion before the contig".to_string())),
+            _ => format!("{span}delins{inserted}"),
+        };
+        let reference_mismatch = self
+            .provider
+            .get_genomic_sequence(accession, start - 1, start - 1 + reference.len() as u64)
+            .ok()
+            .map(|genome| genome.to_ascii_uppercase())
+            .filter(|genome| *genome != reference);
+        let variant = parse_hgvs(&format!("{accession}:g.{edit}")).map_err(failed)?;
+        let projected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            Ok::<_, ferro_hgvs::FerroError>((
+                self.projector.project_to_genomic_normalized(&variant)?,
+                self.projector.project_variant_all(&variant)?,
+            ))
+        }))
+        .map_err(|_| HgvsSkip::Failed("the HGVS library panicked".to_string()))?
+        .map_err(failed)?;
+        let normalized = projected.0.to_string();
+        let (genomic_accession, genomic) = split(&normalized)
+            .map(|(accession, genomic)| (accession.to_string(), genomic.to_string()))
+            .unwrap_or_else(|| (accession.to_string(), normalized.clone()));
+        let base = |accession: &str| accession.split('.').next().unwrap_or(accession).to_string();
+        let mut transcripts = projected
+            .1
+            .into_iter()
+            .filter_map(|projection| {
+                let text = projection
+                    .coding
+                    .as_ref()
+                    .or(projection.noncoding.as_ref())?
+                    .to_string();
+                let description = split(&text).map_or(text.as_str(), |(_, rest)| rest);
+                let protein = projection.protein.as_ref().map(|protein| {
+                    let text = protein.to_string();
+                    split(&text).map_or(text.clone(), |(_, rest)| rest.to_string())
+                });
+                let gene = projection.gene_symbol.clone().or_else(|| {
+                    self.provider
+                        .cdot_mapper()
+                        .and_then(|cdot| cdot.get_transcript(&projection.transcript_id))
+                        .and_then(|model| model.gene_name.clone())
+                });
+                Some(TranscriptHgvs {
+                    gene,
+                    preferred: preferred.contains(&base(&projection.transcript_id)),
+                    description: description.to_string(),
+                    protein,
+                    accession: projection.transcript_id,
+                })
+            })
+            .collect::<Vec<_>>();
+        transcripts.sort_by_key(|transcript| !transcript.preferred);
+        Ok(VariantHgvs {
+            genomic_accession,
+            genomic,
+            transcripts,
+            reference_mismatch,
         })
     }
 
