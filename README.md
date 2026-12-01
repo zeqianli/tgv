@@ -10,7 +10,12 @@ TGV is a fast, native, and feature-rich genome browser suite pushing modern feat
 - **First-class agent support**: TGV internal is fully exposed to agents through MCP. Agents uses a simple SQL dialect to perform complex multi-omics analysis.
 
 
-https://github.com/user-attachments/assets/8b630f0e-6bcc-4aff-88f3-9e2465550f32
+<table>
+  <tr>
+    <td width="50%"><video src="https://github.com/user-attachments/assets/8b630f0e-6bcc-4aff-88f3-9e2465550f32" controls muted></video></td>
+    <td width="50%"><video src="SECOND_VIDEO_URL" controls muted></video></td>
+  </tr>
+</table>
 
 ## [Installation](doc/src/installation.md)
 
