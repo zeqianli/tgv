@@ -1,82 +1,58 @@
-# tgv: Genome viewer for you and your agents
-
-
-https://github.com/user-attachments/assets/8b630f0e-6bcc-4aff-88f3-9e2465550f32
-
-
-### Explore genomes everywhere.
-
-tgv (Terminal Genome Viewer) is a fast genome viewer running directly in the terminal. Your SSH session is no longer a black box.
-- Navigate genomes with vim-style commands (but the mouse works too).
-- Rich file format support: BAM, VCF, BCF, BED, bigBed; object storage (s3); and any UCSC reference genome.
-- tgv GUI coming soon.
-
-### Designed for human-agent collaboration.
-
-Agents can inspect the dataset and navigate the viewer while explaining their analysis.
-
-### Mise-en-place so that your agents can cook.
-
-tgv organizes messy omics data to a [performant data engine](https://pola.rs/posts/release-polars-2/) that's fully exposed to agents through MCP. A multi-omics analysis takes a few lines of SQL queries. 
-- No more glue scripts chaining `samtools`, `bcftools`, and `awk`. 
-- No more off-by-one bugs from mixing 0-based and 1-based tools. 
-- No more wasted tokens.
-
-## [**Installation**](doc/src/installation.md)
+# tgv
 
 [![Crates version](https://img.shields.io/crates/v/tgv)](https://crates.io/crates/tgv) [![Conda version](https://img.shields.io/conda/v/bioconda/tgv)](https://anaconda.org/bioconda/tgv)
 
-> [!NOTE]
-> tgv is in early development. Please report bugs and we will fix them asap.
+TGV is a fast, native, and feature-rich genome browser suite pushing modern features. It aims to provide an efficient and user-friendly bioinformatics research experience. 
 
-- cargo: `cargo install tgv --locked`
+- **Performance**: TGV runs on a Rust core written from scratch on top of the [Polars](https://pola.rs/posts/release-polars-2/) data engine.
+- **TUI client**: TGV ships with a TUI genome viewer entirely in the terminal
+- **Modern software experience**: Smooth user interface, Vim-style key binding, object storage support
+- **First-class agent support**: TGV internal is fully exposed to agents through MCP. Agents uses a simple SQL dialect to perform complex multi-omics analysis.
+
+
+<table>
+  <tr>
+    <td width="50%"><video src="https://github.com/user-attachments/assets/8b630f0e-6bcc-4aff-88f3-9e2465550f32" controls muted></video></td>
+    <td width="50%"><video src="SECOND_VIDEO_URL" controls muted></video></td>
+  </tr>
+</table>
+
+## [Installation](doc/src/installation.md)
+
+> [!NOTE]
+> TGV is in early development. Please [report bugs](https://github.com/zeqianli/tgv/issues), and we will fix them as soon as possible.
+
+- cargo: `cargo install tgv --locked && cargo install tgv-gui --locked`)
 - brew: `brew tap zeqianli/tgv && brew install tgv`
 - bioconda: `conda install bioconda::tgv`
 - Pre-built binaries: [GitHub Releases](https://github.com/zeqianli/tgv/releases/)
 
-Install tgv MCP: 
+Add the TGV MCP server to your agents:
+
+- Claude Code: `claude mcp add tgv -- tgv mcp`
 - Codex: `codex mcp add tgv -- tgv mcp`
-- Claude: `claude mcp add tgv -- tgv mcp`
-- Others: ask your agent
+- Others: ask your agent to add `tgv mcp` as a stdio MCP server
 
-## TUI quick start
+## Quick start
 
 ```bash
-# Browse the hg38 human genome (internet needed)
+# TUI: browse the hg38 human genome (internet needed)
 tgv
+
+# GUI
+tgv-gui
 ```
 
-- `:q`: Quit
-- `h/j/k/l`: Left / down / up / right. `H/J/K/L` for faster navigation
-- `W/B/w/b`: Next gene / previous gene / next exon / previous exon
-- `z/o`: Zoom in / out
-- `/_gene_` / `/_chr_:_position_`: Go to a gene (e.g. `/TP53`) or a position (e.g. `/1:2345`)
-- `_number_` + `_movement_`: Repeat movements (e.g. `20B`: back 20 genes)
-- `:ls`: Switch chromosomes
-- `:e _file_`: Open more files, or drag them into the terminal
-- Mouse: click, scroll, drag and hover.
+- `:q`: quit
+- `h/j/k/l`: left, down, up, and right; `H/J/K/L` move faster
+- `W/B/w/b`: next gene, previous gene, next exon, and previous exon
+- `z/o`: zoom in and out
+- `/TP53`, `/1:2345`, or `/KRAS:p.12`: go to a gene, a position, or an HGVS expression
+- `<count><motion>`: repeat a motion, such as `20B` to go back 20 genes
+- `:ls`: switch chromosomes
+- `:e <file>`: open more files, or drag them into the terminal
+- Mouse: click, scroll, drag, and hover
 
-[Full bindings](doc/src/usage.md)
+See the [full key bindings](doc/src/usage.md) and the [documentation](doc/src/SUMMARY.md).
 
-## Usage
-
-If you use a reference genome frequently, downloading a local cache is highly recommended. This makes TGV much faster.
-
-```bash
-# The cache is in ~/.tgv by default.
-tgv download hg38
-```
-
-Browse alignments:
-
-```bash
-# View file aligned to the hg38 human reference genome
-tgv file1.sorted.bam s3://my-bucket/file2.sorted.bam variants.vcf intervals.bed
-
-# BAM file with no reference genome
-tgv non_human.bam -r 1:123 --no-reference
-```
-
-[Documentation](doc/src/SUMMARY.md)
-
-[![Star History Chart](https://api.star-history.com/svg?repos=zeqianli/tgv&type=Date)](https://www.star-history.com/#zeqianli/tgv&Date)
+[![Star history chart](https://api.star-history.com/svg?repos=zeqianli/tgv&type=Date)](https://www.star-history.com/#zeqianli/tgv&Date)
