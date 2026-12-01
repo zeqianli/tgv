@@ -1,22 +1,23 @@
 class Tgv < Formula
     desc "Terminal Genome Viewer"
     homepage "https://github.com/zeqianli/tgv/"
-    version "__VERSION__"
+    release_version = "__VERSION__"
+    version release_version
 
     if OS.mac?
-        url "https://github.com/zeqianli/tgv/releases/download/v#{version}/tgv-aarch64-apple-darwin.tar.gz"
+        url "https://github.com/zeqianli/tgv/releases/download/v#{release_version}/tgv-aarch64-apple-darwin.tar.gz"
         sha256 "__MACOS_SHA256__"
 
         resource "tgv-gui" do
-            url "https://github.com/zeqianli/tgv/releases/download/v#{version}/tgv-gui-aarch64-apple-darwin.tar.gz"
+            url "https://github.com/zeqianli/tgv/releases/download/v#{release_version}/tgv-gui-aarch64-apple-darwin.tar.gz"
             sha256 "__GUI_MACOS_SHA256__"
         end
     elsif OS.linux?
-        url "https://github.com/zeqianli/tgv/releases/download/v#{version}/tgv-x86_64-linux-musl.tar.gz"
+        url "https://github.com/zeqianli/tgv/releases/download/v#{release_version}/tgv-x86_64-linux-musl.tar.gz"
         sha256 "__LINUX_SHA256__"
 
         resource "tgv-gui" do
-            url "https://github.com/zeqianli/tgv/releases/download/v#{version}/tgv-gui-x86_64-linux-gnu.tar.gz"
+            url "https://github.com/zeqianli/tgv/releases/download/v#{release_version}/tgv-gui-x86_64-linux-gnu.tar.gz"
             sha256 "__GUI_LINUX_SHA256__"
         end
     end
