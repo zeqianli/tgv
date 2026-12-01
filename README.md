@@ -1,30 +1,20 @@
-# tgv: Genome viewer for you and your agents
+# tgv
+
+[![Crates version](https://img.shields.io/crates/v/tgv)](https://crates.io/crates/tgv) [![Conda version](https://img.shields.io/conda/v/bioconda/tgv)](https://anaconda.org/bioconda/tgv)
+
+TGV is a fast, native, and feature-rich genome browser suite pushing modern features. It aims to provide an efficient and user-friendly bioinformatics research experience. 
+
+- Performance: TGV runs on a Rust core written from scratch with a performant data engine [performant data engine](https://pola.rs/posts/release-polars-2/).
+- TUI client: TGV ships a genome viewer running entirely in the terminal. SSH sessions no longer feel like a black box.
+- Modern software experience: Smooth user interface, vim-like key binding, object storage support
+- First-class agent support: TGV internal is fully exposed to agents through MCP. A multi-omics analysis takes a few lines of SQL queries. 
 
 
 https://github.com/user-attachments/assets/8b630f0e-6bcc-4aff-88f3-9e2465550f32
 
 
-### Explore genomes everywhere.
-
-tgv (Terminal Genome Viewer) is a fast genome viewer running directly in the terminal. Your SSH session is no longer a black box.
-- Navigate genomes with vim-style commands (but the mouse works too).
-- Rich file format support: BAM, VCF, BCF, BED, bigBed; object storage (s3); and any UCSC reference genome.
-- tgv GUI coming soon.
-
-### Designed for human-agent collaboration.
-
-Agents can inspect the dataset and navigate the viewer while explaining their analysis.
-
-### Mise-en-place so that your agents can cook.
-
-tgv organizes messy omics data to a [performant data engine](https://pola.rs/posts/release-polars-2/) that's fully exposed to agents through MCP. A multi-omics analysis takes a few lines of SQL queries. 
-- No more glue scripts chaining `samtools`, `bcftools`, and `awk`. 
-- No more off-by-one bugs from mixing 0-based and 1-based tools. 
-- No more wasted tokens.
-
 ## [**Installation**](doc/src/installation.md)
 
-[![Crates version](https://img.shields.io/crates/v/tgv)](https://crates.io/crates/tgv) [![Conda version](https://img.shields.io/conda/v/bioconda/tgv)](https://anaconda.org/bioconda/tgv)
 
 > [!NOTE]
 > tgv is in early development. Please report bugs and we will fix them asap.
@@ -39,11 +29,14 @@ Install tgv MCP:
 - Claude: `claude mcp add tgv -- tgv mcp`
 - Others: ask your agent
 
-## TUI quick start
+## Quick start
 
 ```bash
-# Browse the hg38 human genome (internet needed)
+# TUI: Browse the hg38 human genome (internet needed)
 tgv
+
+# GUI
+tgv-gui
 ```
 
 - `:q`: Quit
@@ -58,24 +51,6 @@ tgv
 
 [Full bindings](doc/src/usage.md)
 
-## Usage
-
-If you use a reference genome frequently, downloading a local cache is highly recommended. This makes TGV much faster.
-
-```bash
-# The cache is in ~/.tgv by default.
-tgv download hg38
-```
-
-Browse alignments:
-
-```bash
-# View file aligned to the hg38 human reference genome
-tgv file1.sorted.bam s3://my-bucket/file2.sorted.bam variants.vcf intervals.bed
-
-# BAM file with no reference genome
-tgv non_human.bam -r 1:123 --no-reference
-```
 
 [Documentation](doc/src/SUMMARY.md)
 
