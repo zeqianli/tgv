@@ -200,7 +200,11 @@ impl VariantTable {
             if alleles.is_empty() {
                 alternate.append_null();
             } else {
-                alternate.append_values_iter(alleles.iter().map(String::as_str));
+                alternate.append_values_iter(
+                    alleles
+                        .iter()
+                        .map(|allele| allele.as_deref().unwrap_or(".")),
+                );
             }
             let record_filters = record.filters().as_ref();
             if record_filters.is_empty() {

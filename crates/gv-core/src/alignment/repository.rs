@@ -387,7 +387,7 @@ impl AlignmentRepositoryEnum {
                     AlignmentRepositoryEnum::Cram(inner) => {
                         let query = inner.reader.query(&inner.header, &query_region)?;
 
-                        for record in query {
+                        for record in query.records() {
                             let record = record?;
                             if !passes_mapq(record.mapping_quality()) {
                                 continue;

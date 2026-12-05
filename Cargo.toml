@@ -33,7 +33,7 @@ libc = "=0.2.189"
 log = { version = "0.4", features = ["std"] }
 # Objective-C messages, for the GUI's macOS event monitor. The version gpui uses.
 objc = "0.2"
-noodles = { version = "0", features = ["async", "bam", "bcf", "bed", "bgzf", "core", "cram", "csi", "fasta", "sam", "tabix", "vcf"] }
+noodles = { version = "0.121", features = ["async", "bam", "bcf", "bed", "bgzf", "core", "cram", "csi", "fasta", "sam", "tabix", "vcf"] }
 opendal = { version = "0.53", default-features = false, features = ["services-s3"] }
 # Polars 0.55 string expressions also require its temporal support. Crates that run SQL add
 # their features in their own manifests.
