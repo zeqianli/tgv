@@ -2,6 +2,7 @@ use crate::layout::{
     AlignmentView, AreaType, CellView, HoveringAreaType, ResolvedMainLayout, row_unit,
 };
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use gv_core::hgvs::HgvsStatus;
 use gv_core::message::{Movement, Scroll};
 use gv_core::prelude::*;
 use gv_viewer::message::{
@@ -101,6 +102,7 @@ impl MouseState {
     pub fn handle_mouse_event(
         &mut self,
         state: &State,
+        hgvs: &HgvsStatus,
         layout: &ResolvedMainLayout,
         alignment_view: &AlignmentView,
         event: MouseEvent,
@@ -267,6 +269,30 @@ impl MouseState {
                         track,
                         read_id,
                     }));
+                } else if !self.dragged
+                    && let Some(DragTarget::Area(
+                        area_type @ (AreaType::Variant(track) | AreaType::Bed(track)),
+                    )) = self.drag_target
+                    && let HoveringAreaType::Track(track_index) = hovered
+                    && let (current, area) = &layout.areas[track_index]
+                    && *current == area_type
+                    && let Some((left, right)) =
+                        alignment_view.coordinates_of_onscreen_x(event.column, area)
+                    && let Some(y) = feature_row_at(
+                        alignment_view,
+                        &area_type,
+                        FocusTarget::Track(track),
+                        area,
+                        event.row,
+                    )
+                {
+                    messages.push(Action::Interaction(InteractionAction::OpenFeatureDetails {
+                        track,
+                        contig_index: alignment_view.focus.contig_index,
+                        left,
+                        right,
+                        y,
+                    }));
                 }
                 self.drag_target = None;
             }
@@ -327,6 +353,7 @@ impl MouseState {
                             ) {
                                 Some(y) => hover::describe_variants(
                                     state,
+                                    hgvs,
                                     index,
                                     contig_index,
                                     left,

@@ -214,6 +214,7 @@ async fn main() {
                 .mouse_state
                 .handle_mouse_event(
                     &bench.app.viewer.dataset.view,
+                    &bench.app.viewer.hgvs,
                     &bench.app.resolved_layout,
                     &bench.app.viewer.viewport,
                     event,

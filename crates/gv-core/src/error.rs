@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[allow(clippy::enum_variant_names)]
 pub enum Error {
     #[error(transparent)]
-    FerroHgvs(#[from] ferro_hgvs::FerroError),
+    Hgvs(#[from] crate::hgvs::HgvsError),
 
     #[error("CLI error: {0}")]
     CliError(String),

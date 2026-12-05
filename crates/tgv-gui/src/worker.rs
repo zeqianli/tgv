@@ -1,3 +1,4 @@
+use gv_core::hgvs::HgvsStatus;
 use gv_core::prelude::*;
 use gv_session::{SessionSocket, ViewerKind};
 use gv_viewer::{
@@ -6,7 +7,7 @@ use gv_viewer::{
     message::FocusTarget,
     prepare::rows::{TrackRows, track_rows},
     settings::Settings,
-    viewer::{Effect, Scene, Viewer},
+    viewer::{Effect, Scene, Viewer, Wake},
     viewport::{PixelScale, Viewport},
 };
 use std::{collections::HashMap, sync::Arc, thread::JoinHandle};
@@ -43,6 +44,7 @@ pub struct Frame {
     pub track_rows: HashMap<FocusTarget, TrackRows>,
     pub keyboard_state: KeyboardState,
     pub focused: FocusTarget,
+    pub hgvs: HgvsStatus,
     pub focus_name: String,
     pub focus_modified: bool,
     pub scene: Scene,
@@ -100,6 +102,7 @@ impl Frame {
             track_rows,
             keyboard_state: viewer.keyboard_state.clone(),
             focused: viewer.focused,
+            hgvs: viewer.hgvs.clone(),
             focus_name: viewer.focus_name(),
             focus_modified: matches!(viewer.focused, FocusTarget::Track(id) if viewer.dataset.is_modified(id)),
             scene: viewer.scene.clone(),
@@ -154,7 +157,7 @@ impl WorkerHandle {
 /// What woke the worker.
 enum Input {
     Message(Option<WorkerMessage>),
-    Request(Option<gv_session::Request>),
+    Wake(Wake),
 }
 
 async fn run(
@@ -191,10 +194,10 @@ async fn run(
         // The select ends before the event is handled, so handling can borrow the viewer.
         let event = tokio::select! {
             message = inbox.recv() => Input::Message(message),
-            request = viewer.next_request() => Input::Request(request),
+            wake = viewer.next_wake() => Input::Wake(wake),
         };
         match event {
-            Input::Message(None) | Input::Request(None) => break,
+            Input::Message(None) | Input::Wake(Wake::Request(None)) => break,
             Input::Message(Some(message)) => {
                 // Apply everything already queued, so a burst of input loads once.
                 let mut messages = vec![message];
@@ -209,8 +212,8 @@ async fn run(
                     }
                 }
             }
-            Input::Request(Some(request)) => {
-                viewer.serve(request).await;
+            Input::Wake(wake) => {
+                viewer.wake(wake).await;
             }
         }
         if let Err(error) = viewer.self_correct() {

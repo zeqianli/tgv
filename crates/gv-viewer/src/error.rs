@@ -80,6 +80,12 @@ impl From<PolarsError> for Error {
     }
 }
 
+impl From<gv_core::hgvs::HgvsError> for Error {
+    fn from(error: gv_core::hgvs::HgvsError) -> Self {
+        Self::Core(error.into())
+    }
+}
+
 impl From<std::string::FromUtf8Error> for Error {
     fn from(error: std::string::FromUtf8Error) -> Self {
         Self::Core(error.into())

@@ -6,7 +6,9 @@ use crate::{
     stacking::{STACKING_GAP, empty_with_rows, filter_rows, interval_depth, with_stacked_rows},
     table_schema::{ColumnDoc, TableSchema},
 };
+use itertools::Itertools;
 use noodles::vcf;
+use noodles::vcf::variant::record_buf::info::field::{Value as InfoValue, value::Array};
 use polars::prelude::*;
 use std::{ops::Range, sync::Arc};
 
@@ -33,11 +35,12 @@ impl VariantSchema {
     pub const ALTERNATE: &'static str = "alternate";
     pub const QUALITY_SCORE: &'static str = "quality_score";
     pub const FILTERS: &'static str = "filters";
+    pub const INFO: &'static str = "info";
 }
 
 impl TableSchema for VariantSchema {
     fn schema() -> SchemaRef {
-        let mut schema = Schema::with_capacity(9);
+        let mut schema = Schema::with_capacity(10);
         schema.insert(Self::ROW_ID.into(), DataType::UInt64);
         schema.insert(Self::CONTIG_INDEX.into(), DataType::UInt64);
         schema.insert(Self::START.into(), DataType::UInt64);
@@ -53,6 +56,7 @@ impl TableSchema for VariantSchema {
             Self::FILTERS.into(),
             DataType::List(Box::new(DataType::String)),
         );
+        schema.insert(Self::INFO.into(), DataType::String);
         Arc::new(schema)
     }
 
@@ -89,6 +93,10 @@ impl TableSchema for VariantSchema {
             ColumnDoc {
                 name: Self::FILTERS,
                 description: "The VCF FILTER values, such as `PASS`.",
+            },
+            ColumnDoc {
+                name: Self::INFO,
+                description: "The VCF INFO field as written in the file, such as `DP=14;AF=0.5`, or null.",
             },
         ]
     }
@@ -164,6 +172,7 @@ impl VariantTable {
             records.len(),
             records.len(),
         );
+        let mut info = Vec::with_capacity(records.len());
         for (id, record) in records.iter().enumerate() {
             let start = record
                 .variant_start()
@@ -199,6 +208,17 @@ impl VariantTable {
             } else {
                 filters.append_values_iter(record_filters.iter().map(String::as_str));
             }
+            let fields = record.info().as_ref();
+            info.push((!fields.is_empty()).then(|| {
+                fields
+                    .iter()
+                    .map(|(key, value)| match value {
+                        Some(InfoValue::Flag) => key.clone(),
+                        Some(value) => format!("{key}={}", info_value(value)),
+                        None => format!("{key}=."),
+                    })
+                    .join(";")
+            }));
         }
         Ok(DataFrame::new(
             records.len(),
@@ -212,6 +232,7 @@ impl VariantTable {
                 alternate.finish().into_series().into(),
                 Column::new(VariantSchema::QUALITY_SCORE.into(), quality),
                 filters.finish().into_series().into(),
+                Column::new(VariantSchema::INFO.into(), info),
             ],
         )?)
     }
@@ -258,6 +279,26 @@ impl VariantTable {
             data_complete_left_bound: 1,
             data_complete_right_bound: u64::MAX,
         })
+    }
+}
+
+fn info_value(value: &InfoValue) -> String {
+    fn join<T: ToString>(values: &[Option<T>]) -> String {
+        values
+            .iter()
+            .map(|value| value.as_ref().map_or_else(|| ".".to_string(), T::to_string))
+            .join(",")
+    }
+    match value {
+        InfoValue::Integer(value) => value.to_string(),
+        InfoValue::Float(value) => value.to_string(),
+        InfoValue::Flag => String::new(),
+        InfoValue::Character(value) => value.to_string(),
+        InfoValue::String(value) => value.clone(),
+        InfoValue::Array(Array::Integer(values)) => join(values),
+        InfoValue::Array(Array::Float(values)) => join(values),
+        InfoValue::Array(Array::Character(values)) => join(values),
+        InfoValue::Array(Array::String(values)) => join(values),
     }
 }
 

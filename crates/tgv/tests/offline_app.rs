@@ -179,6 +179,7 @@ async fn offline_sequence_updates_tracks_and_scenes() {
         .mouse_state
         .handle_mouse_event(
             &harness.app.viewer.dataset.view,
+            &harness.app.viewer.hgvs,
             &harness.app.resolved_layout,
             &harness.app.viewer.viewport,
             down,
@@ -194,6 +195,7 @@ async fn offline_sequence_updates_tracks_and_scenes() {
         .mouse_state
         .handle_mouse_event(
             &harness.app.viewer.dataset.view,
+            &harness.app.viewer.hgvs,
             &harness.app.resolved_layout,
             &harness.app.viewer.viewport,
             drag,
