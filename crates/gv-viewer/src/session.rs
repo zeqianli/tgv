@@ -8,7 +8,7 @@ use gv_core::{
     alignment::is_url,
     message::Movement,
     prelude::*,
-    settings::{AlignmentPath, BackendType, BamSource},
+    settings::{AlignmentPath, BackendType, BamSource, CramReference},
     tracks::UcscHost,
 };
 use serde::{Deserialize, Serialize};
@@ -63,14 +63,21 @@ impl TryFrom<&AlignmentPath> for TrackEntry {
             AlignmentPath::Cram {
                 path,
                 crai,
-                fasta,
-                fai,
-            } => Ok(TrackEntry {
-                path: path.clone(),
-                index: Some(crai.clone()),
-                reference: Some(fasta.clone()),
-                reference_index: Some(fai.clone()),
-            }),
+                reference,
+            } => {
+                let (reference, reference_index) = match reference {
+                    CramReference::Fasta { path, index } => {
+                        (Some(path.clone()), Some(index.clone()))
+                    }
+                    CramReference::Genome => (None, None),
+                };
+                Ok(TrackEntry {
+                    path: path.clone(),
+                    index: Some(crai.clone()),
+                    reference,
+                    reference_index,
+                })
+            }
         }
     }
 }
@@ -168,19 +175,19 @@ impl TryFrom<SessionFile> for Settings {
                 let crai = track
                     .index
                     .unwrap_or_else(|| format!("{}.crai", track.path));
-                let fasta = track
-                    .reference
-                    .ok_or_else(|| crate::Error::CramWithoutReference {
-                        path: track.path.clone(),
-                    })?;
-                let fai = track
-                    .reference_index
-                    .unwrap_or_else(|| format!("{fasta}.fai"));
+                let reference = match track.reference {
+                    Some(path) => CramReference::Fasta {
+                        index: track
+                            .reference_index
+                            .unwrap_or_else(|| format!("{path}.fai")),
+                        path,
+                    },
+                    None => CramReference::Genome,
+                };
                 file_paths.push(FilePath::AlignmentPath(AlignmentPath::Cram {
                     path: track.path,
                     crai,
-                    fasta,
-                    fai,
+                    reference,
                 }));
             } else if lower.ends_with(".vcf") || lower.ends_with(".vcf.gz") {
                 file_paths.push(FilePath::VariantPath(track.path));

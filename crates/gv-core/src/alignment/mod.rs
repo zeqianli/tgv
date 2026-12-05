@@ -1,11 +1,13 @@
 mod alignment;
 mod coverage;
+mod cram_reference;
 mod paired_alignment;
 mod quality;
 mod repository;
 pub mod tables;
 pub use alignment::{Alignment, ReadBase};
 pub use coverage::{BaseCoverage, CoverageSchema, CoverageTable};
+pub use cram_reference::CramReferenceGap;
 pub use paired_alignment::{PairSchema, PairedAlignment};
 pub use quality::{QualityEncoding, QualityEncodingSetting};
 pub use repository::{AlignmentRepository, AlignmentRepositoryEnum, is_url};

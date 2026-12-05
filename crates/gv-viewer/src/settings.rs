@@ -37,10 +37,11 @@ impl From<UcscHostCli> for UcscHost {
 /// The command line options that open a viewer, shared by every front end.
 #[derive(Args, Clone, Debug)]
 pub struct ViewerArgs {
-    /// Input files. Supported track formats: .bam, .vcf, .vcf.gz, .vcf.bgz, .bcf, .bed, .bed.gz, .bb, .bigbed.
+    /// Input files. Supported track formats: .bam, .cram, .vcf, .vcf.gz, .vcf.bgz, .bcf, .bed, .bed.gz, .bb, .bigbed.
     /// Bgzipped VCF and BED files with a .tbi or .csi index, BCF files with a .csi index, and
     /// bigBed files load by region.
-    /// BAM index files are inferred automatically as .bam.bai.
+    /// BAM and CRAM index files are inferred automatically as .bam.bai and .cram.crai.
+    /// CRAM files decode with the viewer reference.
     /// To set the viewer reference, including a custom FASTA or 2bit file, use -g.
     #[arg(value_name = "files")]
     pub files: Vec<String>,

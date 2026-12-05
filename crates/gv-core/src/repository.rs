@@ -226,13 +226,21 @@ impl Repository {
     pub async fn open_file(
         &mut self,
         file_path: &FilePath,
+        contig_header: &ContigHeader,
         quality_encoding: QualityEncodingSetting,
         min_mapq: u8,
     ) -> Result<RepositoryFileIndex, Error> {
         Ok(match file_path {
             FilePath::AlignmentPath(alignment_path) => {
                 self.alignment_repositories.push(
-                    AlignmentRepository::new(alignment_path, quality_encoding, min_mapq).await?,
+                    AlignmentRepository::new(
+                        alignment_path,
+                        self.sequence_service.as_ref(),
+                        contig_header,
+                        quality_encoding,
+                        min_mapq,
+                    )
+                    .await?,
                 );
                 RepositoryFileIndex::Alignment(self.alignment_repositories.len() - 1)
             }

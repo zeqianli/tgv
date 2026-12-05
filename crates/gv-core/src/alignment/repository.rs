@@ -6,18 +6,21 @@ use crate::{
     settings::{AlignmentPath, BamSource},
 };
 
+use crate::alignment::cram_reference::{CramReferenceAdapter, decode_error};
+use crate::contig_header::ContigHeader;
 use crate::object_storage::S3Object;
+use crate::sequence::SequenceRepositoryEnum;
+use crate::settings::CramReference;
 use futures::TryStreamExt;
 use itertools::Itertools;
-use noodles::cram::{self as cram};
-use noodles::fasta::{self as fasta, repository::adapters::IndexedReader as FastaIndexedReader};
+use noodles::cram::{self as cram, crai};
+use noodles::fasta;
 use noodles::sam::Header;
 use noodles::{
     bam::{self, bai},
     sam::alignment::{RecordBuf, record::MappingQuality},
 };
 use opendal::Operator;
-use std::fs;
 use std::path::Path;
 use std::time::Instant;
 use tokio::fs::File;
@@ -79,49 +82,57 @@ impl BamRepository {
 pub struct CramRepository {
     cram_path: String,
     crai_path: String,
-    fasta_path: String,
-    fai_path: String,
 
-    //index: crai::Index,
+    index: crai::Index,
     header: Header,
 
-    reader: cram::io::indexed_reader::IndexedReader<fs::File>,
+    reference: fasta::Repository,
+    reference_contig: Option<String>,
 }
 
 impl CramRepository {
     async fn new(
         cram_path: &str,
         crai_path: &str,
-        fasta_path: &str,
-        fai_path: &str,
+        reference: &CramReference,
+        sequence_service: Option<&SequenceRepositoryEnum>,
+        contig_header: &ContigHeader,
     ) -> Result<Self, Error> {
         if !Path::new(cram_path).exists() {
-            return Err(Error::IOError(format!("CRAM file {} not found", cram_path)));
+            return Err(Error::NotAFile(cram_path.to_string()));
+        }
+        if !Path::new(crai_path).exists() {
+            return Err(Error::MissingIndex {
+                file: cram_path.to_string(),
+                index: crai_path.to_string(),
+            });
         }
 
-        let repository = fasta::io::indexed_reader::Builder::default()
-            .build_from_path(fasta_path)
-            .map(FastaIndexedReader::new)
-            .map(fasta::Repository::new)?;
-
-        let mut reader = cram::io::indexed_reader::Builder::default()
-            .set_reference_sequence_repository(repository)
-            .build_from_path(cram_path)?;
-
-        let header = reader.read_header()?;
-
-        // let index = fs::File::open(fai_path)
-        //     .map(crai::io::Reader::new)?
-        //     .read_index()?;
+        let failed = |operation, path: &str, source| Error::FileOperationError {
+            operation,
+            path: path.into(),
+            source,
+        };
+        let header = File::open(cram_path)
+            .await
+            .map(cram::r#async::io::Reader::new)
+            .map_err(|source| failed("open the CRAM", cram_path, source))?
+            .read_header()
+            .await
+            .map_err(|source| failed("read the CRAM header", cram_path, source))?;
+        let index = crai::r#async::fs::read(crai_path)
+            .await
+            .map_err(|source| failed("read the CRAM index", crai_path, source))?;
+        let adapter =
+            CramReferenceAdapter::new(reference, &header, sequence_service, contig_header)?;
 
         Ok(Self {
             cram_path: cram_path.to_string(),
             crai_path: crai_path.to_string(),
-            fasta_path: fasta_path.to_string(),
-            fai_path: fai_path.to_string(),
-            //index,
+            index,
             header,
-            reader,
+            reference: fasta::Repository::new(adapter),
+            reference_contig: None,
         })
     }
 }
@@ -194,11 +205,14 @@ pub struct AlignmentRepository {
 impl AlignmentRepository {
     pub async fn new(
         alignment_path: &AlignmentPath,
+        sequence_service: Option<&SequenceRepositoryEnum>,
+        contig_header: &ContigHeader,
         quality_encoding: QualityEncodingSetting,
         min_mapq: u8,
     ) -> Result<Self, Error> {
         Ok(Self {
-            source: AlignmentRepositoryEnum::new(alignment_path).await?,
+            source: AlignmentRepositoryEnum::new(alignment_path, sequence_service, contig_header)
+                .await?,
             quality_encoding,
             min_mapq,
         })
@@ -248,7 +262,11 @@ impl AlignmentRepositoryEnum {
         }
     }
 
-    pub async fn new(alignment_path: &AlignmentPath) -> Result<Self, Error> {
+    pub async fn new(
+        alignment_path: &AlignmentPath,
+        sequence_service: Option<&SequenceRepositoryEnum>,
+        contig_header: &ContigHeader,
+    ) -> Result<Self, Error> {
         match alignment_path {
             AlignmentPath::Bam {
                 path,
@@ -267,10 +285,9 @@ impl AlignmentRepositoryEnum {
             AlignmentPath::Cram {
                 path,
                 crai,
-                fasta,
-                fai,
+                reference,
             } => Ok(AlignmentRepositoryEnum::Cram(
-                CramRepository::new(path, crai, fasta, fai).await?,
+                CramRepository::new(path, crai, reference, sequence_service, contig_header).await?,
             )),
         }
     }
@@ -385,10 +402,28 @@ impl AlignmentRepositoryEnum {
                         }
                     }
                     AlignmentRepositoryEnum::Cram(inner) => {
-                        let query = inner.reader.query(&inner.header, &query_region)?;
+                        let contig = query_region.name().to_string();
+                        if inner.reference_contig.as_ref() != Some(&contig) {
+                            inner.reference.clear();
+                            inner.reference_contig = Some(contig.clone());
+                        }
+                        let file = File::open(&inner.cram_path).await.map_err(|source| {
+                            Error::FileOperationError {
+                                operation: "open the CRAM",
+                                path: inner.cram_path.clone().into(),
+                                source,
+                            }
+                        })?;
+                        let mut reader = cram::r#async::io::reader::Builder::default()
+                            .set_reference_sequence_repository(inner.reference.clone())
+                            .build_from_reader(file);
+                        let read_error = |error| decode_error(error, &inner.cram_path, &contig);
+                        let mut query = reader
+                            .query(&inner.header, &inner.index, &query_region)
+                            .map_err(read_error)?
+                            .records();
 
-                        for record in query.records() {
-                            let record = record?;
+                        while let Some(record) = query.try_next().await.map_err(read_error)? {
                             if !passes_mapq(record.mapping_quality()) {
                                 continue;
                             }

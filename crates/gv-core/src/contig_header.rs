@@ -192,7 +192,7 @@ pub enum ContigSource {
 /// A collection of contigs. This helps relative contig movements.
 #[derive(Clone, Debug)]
 pub struct ContigHeader {
-    reference: Reference,
+    pub reference: Reference,
     pub contigs: Vec<Contig>,
 
     /// contig name / aliases -> index

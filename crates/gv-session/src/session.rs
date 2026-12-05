@@ -404,6 +404,7 @@ impl Dataset {
                 .repository
                 .open_file(
                     file_path,
+                    view_contigs,
                     self.settings.quality_encoding,
                     self.settings.min_mapq,
                 )

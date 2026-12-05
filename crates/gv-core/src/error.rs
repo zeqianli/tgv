@@ -147,6 +147,18 @@ pub enum Error {
     #[error("{file} needs an index: {index}")]
     MissingIndex { file: String, index: String },
 
+    #[error("{file} needs the reference sequence of {contig} to decode its records, but {reason}.")]
+    CramReferenceUnavailable {
+        file: String,
+        contig: String,
+        reason: crate::alignment::CramReferenceGap,
+    },
+
+    #[error(
+        "The reference sequence of {contig} doesn't match the one {file} was compressed with. Pass the FASTA it was aligned to with -g."
+    )]
+    CramReferenceMismatch { file: String, contig: String },
+
     #[error("Alignment Parse error")]
     AlignmentParseError(String),
 

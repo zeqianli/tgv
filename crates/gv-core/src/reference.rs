@@ -96,6 +96,8 @@ impl std::str::FromStr for Reference {
             || s.ends_with(".fasta")
             || s.ends_with(".fa.gz")
             || s.ends_with(".fasta.gz")
+            || s.ends_with(".fna")
+            || s.ends_with(".fna.gz")
         {
             let s = absolute_path(s)?;
             if !std::path::Path::new(&s).exists() {

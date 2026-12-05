@@ -17,6 +17,8 @@ pub struct TwoBitSequenceRepository {
 
     /// 2bit file buffers.
     buffers: Vec<TwoBitFile<std::io::BufReader<std::fs::File>>>,
+
+    pub paths: Vec<String>,
 }
 impl TwoBitSequenceRepository {
     pub fn new(reference: &Reference) -> Self {
@@ -24,6 +26,7 @@ impl TwoBitSequenceRepository {
             reference: reference.clone(),
             contig_to_buffer_index: HashMap::new(),
             buffers: Vec::new(),
+            paths: Vec::new(),
         }
     }
 
@@ -37,6 +40,7 @@ impl TwoBitSequenceRepository {
         });
 
         self.buffers.push(tb);
+        self.paths.push(path.to_owned());
 
         Ok(())
     }

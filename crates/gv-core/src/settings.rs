@@ -40,13 +40,23 @@ pub enum AlignmentPath {
         source: BamSource,
     },
 
-    /// CRAM file with its .crai index and the FASTA reference (plus .fai) needed for decoding.
+    /// CRAM file with its .crai index and the reference sequence that decodes it.
     Cram {
         path: String,
         crai: String,
-        fasta: String,
-        fai: String,
+        reference: CramReference,
     },
+}
+
+/// The reference sequence that decodes a CRAM file's records.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum CramReference {
+    /// An indexed FASTA file for this CRAM file, separate from the viewer's reference.
+    Fasta { path: String, index: String },
+
+    /// The viewer's reference: a `-g` FASTA or 2bit file, or the local 2bit files of a UCSC
+    /// genome. Contig names are matched through the contig header's aliases.
+    Genome,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -143,15 +153,14 @@ pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Erro
             || lower.ends_with(".fasta")
             || lower.ends_with(".fa.gz")
             || lower.ends_with(".fasta.gz")
+            || lower.ends_with(".fna")
+            || lower.ends_with(".fna.gz")
         {
             return Err(Error::CliError(
                 "FASTA reference files must be passed with -g/--reference, not as positional input files.".to_string(),
             ));
-        } else if lower.ends_with(".cram") {
-            return Err(Error::CliError(
-                "CRAM format is not yet supported as a CLI input format.".to_string(),
-            ));
         } else if !(lower.ends_with(".bam")
+            || lower.ends_with(".cram")
             || VARIANT_EXTENSIONS
                 .iter()
                 .any(|extension| lower.ends_with(extension))
@@ -160,7 +169,7 @@ pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Erro
                 .any(|extension| lower.ends_with(extension)))
         {
             return Err(Error::CliError(format!(
-                "Unrecognized file format: {}. Supported track formats: .bam, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
+                "Unrecognized file format: {}. Supported track formats: .bam, .cram, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
                 file,
                 VARIANT_EXTENSIONS.join(", "),
                 BED_EXTENSIONS.join(", "),
@@ -181,6 +190,18 @@ pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Erro
                 } else {
                     BamSource::Local
                 },
+            }));
+        } else if lower.ends_with(".cram") {
+            if is_url(file) {
+                return Err(Error::UnsupportedRemoteFormat {
+                    url: file.clone(),
+                    format: "CRAM",
+                });
+            }
+            file_paths.push(FilePath::AlignmentPath(AlignmentPath::Cram {
+                path: file.clone(),
+                crai: format!("{file}.crai"),
+                reference: CramReference::Genome,
             }));
         } else if VARIANT_EXTENSIONS
             .iter()
