@@ -3,13 +3,63 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferro_hgvs::data::projection::Projector;
+use ferro_hgvs::hgvs::location::GenomePos;
+use ferro_hgvs::hgvs::{GenomeInterval, NaEdit};
+use ferro_hgvs::liftover::ContigAliases;
 use ferro_hgvs::prepare::{PrepareConfig, prepare_references};
 use ferro_hgvs::reference::ReferenceProvider;
 use ferro_hgvs::reference::multi_fasta::MultiFastaProvider;
-use ferro_hgvs::{HgvsVariant, VariantProjector, parse_hgvs};
+use ferro_hgvs::reference::transcript::GenomeBuild;
+use ferro_hgvs::vcf::{VcfRecord, vcf_to_genomic_hgvs};
+use ferro_hgvs::{FerroError, HgvsVariant, VariantProjector, parse_hgvs};
 
-use crate::Error;
 use crate::reference::Reference;
+
+const RCRS_ACCESSION: &str = "NC_012920.1";
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum HgvsError {
+    #[error("HGVS failed: {0}")]
+    Ferro(#[from] FerroError),
+
+    #[error("HGVS is only available for hg38 and hg19, not {0}.")]
+    UnsupportedReference(Reference),
+
+    #[error("HGVS data for {reference} is not prepared in {}. Run `tgv download {reference}` to enable HGVS.", dir.display())]
+    NotPrepared { reference: Reference, dir: PathBuf },
+
+    #[error("HGVS is unavailable: {} has no transcript models. Run `tgv download {reference}` again.", dir.display())]
+    MissingTranscriptModels { reference: Reference, dir: PathBuf },
+
+    #[error("HGVS doesn't describe symbolic alleles")]
+    SymbolicAllele,
+
+    #[error("HGVS: {contig} has no RefSeq accession")]
+    UnmappedContig { contig: String },
+
+    #[error("HGVS: {accession} is not a chromosome on this reference")]
+    UnmappedAccession { accession: String },
+
+    #[error("HGVS failed: ALT is the same as REF")]
+    IdenticalAlleles,
+
+    #[error("HGVS failed: the HGVS library panicked")]
+    Panicked,
+
+    #[error("Invalid HGVS search {expression}: {reason}")]
+    InvalidSearch {
+        expression: String,
+        reason: &'static str,
+    },
+}
+
+fn genome_build(reference: &Reference) -> Result<GenomeBuild, HgvsError> {
+    match reference {
+        Reference::Hg38 => Ok(GenomeBuild::GRCh38),
+        Reference::Hg19 => Ok(GenomeBuild::GRCh37),
+        _ => Err(HgvsError::UnsupportedReference(reference.clone())),
+    }
+}
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct GenomicSpan {
@@ -32,12 +82,8 @@ pub fn data_dir(reference: &Reference, cache_dir: &str) -> PathBuf {
     Path::new(&reference.cache_dir(cache_dir)).join("hgvs")
 }
 
-pub fn prepare(reference: &Reference, cache_dir: &str) -> Result<(), Error> {
-    let grch38 = match reference {
-        Reference::Hg38 => true,
-        Reference::Hg19 => false,
-        _ => return Err(unsupported(reference)),
-    };
+pub fn prepare(reference: &Reference, cache_dir: &str) -> Result<(), HgvsError> {
+    let grch38 = genome_build(reference)? == GenomeBuild::GRCh38;
     let output_dir = data_dir(reference, cache_dir);
     prepare_references(&PrepareConfig {
         output_dir: output_dir.clone(),
@@ -58,12 +104,6 @@ pub fn prepare(reference: &Reference, cache_dir: &str) -> Result<(), Error> {
     eprintln!("Building the HGVS transcript cache...");
     MultiFastaProvider::from_manifest(output_dir.join("manifest.json"))?;
     Ok(())
-}
-
-fn unsupported(reference: &Reference) -> Error {
-    Error::ValueError(format!(
-        "HGVS is only available for hg38 and hg19, not {reference}."
-    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,16 +146,6 @@ impl VariantHgvs {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum HgvsSkip {
-    #[error("HGVS doesn't describe symbolic alleles")]
-    SymbolicAllele,
-    #[error("HGVS: {contig} has no RefSeq accession")]
-    UnmappedContig { contig: String },
-    #[error("HGVS failed: {0}")]
-    Failed(String),
-}
-
 #[derive(Clone, Default)]
 pub enum HgvsStatus {
     Unsupported(Reference),
@@ -127,12 +157,12 @@ pub enum HgvsStatus {
     Idle,
     Loading,
     Ready(Arc<Engine>),
-    Failed(String),
+    Failed(HgvsError),
 }
 
 impl HgvsStatus {
     pub fn probe(reference: &Reference, cache_dir: &str) -> Self {
-        if !matches!(reference, Reference::Hg38 | Reference::Hg19) {
+        if genome_build(reference).is_err() {
             return Self::Unsupported(reference.clone());
         }
         let dir = data_dir(reference, cache_dir);
@@ -161,7 +191,7 @@ impl HgvsStatus {
     pub fn help(&self) -> Vec<String> {
         match self {
             Self::Unsupported(reference) => vec![
-                format!("HGVS is only available for hg38 and hg19, not {reference}."),
+                HgvsError::UnsupportedReference(reference.clone()).to_string(),
                 "Start tgv with one of them, such as `tgv -g hg38`.".to_string(),
             ],
             Self::NotPrepared { reference, dir } => vec![
@@ -181,38 +211,46 @@ impl HgvsStatus {
 }
 
 pub struct Engine {
-    chromosomes: &'static [(&'static str, &'static str)],
+    build: GenomeBuild,
+    aliases: ContigAliases,
     provider: Arc<MultiFastaProvider>,
     projector: VariantProjector<Arc<MultiFastaProvider>>,
 }
 
 impl Engine {
-    pub fn load(reference: &Reference, cache_dir: &str) -> Result<Self, Error> {
-        let chromosomes = match reference {
-            Reference::Hg38 => GRCH38_CHROMOSOMES,
-            Reference::Hg19 => GRCH37_CHROMOSOMES,
-            _ => return Err(unsupported(reference)),
-        };
+    pub fn load(reference: &Reference, cache_dir: &str) -> Result<Self, HgvsError> {
+        let build = genome_build(reference)?;
         let dir = data_dir(reference, cache_dir);
         let manifest = dir.join("manifest.json");
         if !manifest.is_file() {
-            return Err(Error::StateError(format!(
-                "HGVS data for {reference} is not prepared in {}. Run `tgv download {reference}` to enable HGVS.",
-                dir.display()
-            )));
+            return Err(HgvsError::NotPrepared {
+                reference: reference.clone(),
+                dir,
+            });
         }
         let provider = Arc::new(MultiFastaProvider::from_manifest(manifest)?);
-        let cdot = provider.cdot_mapper().cloned().ok_or_else(|| {
-            Error::StateError(format!(
-                "HGVS is unavailable: {} has no transcript models. Run `tgv download {reference}` again.",
-                dir.display()
-            ))
-        })?;
+        let cdot =
+            provider
+                .cdot_mapper()
+                .cloned()
+                .ok_or_else(|| HgvsError::MissingTranscriptModels {
+                    reference: reference.clone(),
+                    dir,
+                })?;
         Ok(Self {
-            chromosomes,
+            build,
+            aliases: ContigAliases::default_human(),
             projector: VariantProjector::new(Projector::new(cdot), provider.clone()),
             provider,
         })
+    }
+
+    fn refseq(&self, contig: &str) -> Option<&str> {
+        self.aliases
+            .resolve_to_refseq(contig, self.build)
+            .filter(|accession| {
+                !(self.build == GenomeBuild::GRCh37 && *accession == RCRS_ACCESSION)
+            })
     }
 
     pub fn annotate(
@@ -222,76 +260,64 @@ impl Engine {
         reference: &str,
         alternate: &str,
         preferred: &HashSet<String>,
-    ) -> Result<VariantHgvs, HgvsSkip> {
+    ) -> Result<VariantHgvs, HgvsError> {
         if alternate.is_empty()
             || alternate.starts_with('<')
             || alternate.contains(['[', ']', '*', '.'])
         {
-            return Err(HgvsSkip::SymbolicAllele);
+            return Err(HgvsError::SymbolicAllele);
         }
-        let failed = |error: ferro_hgvs::FerroError| HgvsSkip::Failed(error.to_string());
-        let bare = contig.strip_prefix("chr").unwrap_or(contig);
-        let bare = if bare == "MT" { "M" } else { bare };
+        if reference.eq_ignore_ascii_case(alternate) {
+            return Err(HgvsError::IdenticalAlleles);
+        }
         let accession = self
-            .chromosomes
-            .iter()
-            .find(|(_, chromosome)| *chromosome == bare)
-            .map(|(accession, _)| *accession)
-            .ok_or_else(|| HgvsSkip::UnmappedContig {
+            .refseq(contig)
+            .ok_or_else(|| HgvsError::UnmappedContig {
                 contig: contig.to_string(),
             })?;
         let reference = reference.to_ascii_uppercase();
-        let alternate = alternate.to_ascii_uppercase();
-        let prefix = reference
-            .bytes()
-            .zip(alternate.bytes())
-            .take_while(|(reference, alternate)| reference == alternate)
-            .count();
-        let suffix = reference[prefix..]
-            .bytes()
-            .rev()
-            .zip(alternate[prefix..].bytes().rev())
-            .take_while(|(reference, alternate)| reference == alternate)
-            .count();
-        let deleted = &reference[prefix..reference.len() - suffix];
-        let inserted = &alternate[prefix..alternate.len() - suffix];
-        let first = start + prefix as u64;
-        let last = first + deleted.len() as u64 - 1;
-        let span = if deleted.len() == 1 {
-            first.to_string()
-        } else {
-            format!("{first}_{last}")
-        };
-        let edit = match (deleted.len(), inserted.len()) {
-            (0, 0) => return Err(HgvsSkip::Failed("ALT is the same as REF".to_string())),
-            (1, 1) => format!("{first}{deleted}>{inserted}"),
-            (_, 0) => format!("{span}del"),
-            (0, _) if first > 1 => format!("{}_{first}ins{inserted}", first - 1),
-            (0, _) => return Err(HgvsSkip::Failed("insertion before the contig".to_string())),
-            _ => format!("{span}delins{inserted}"),
-        };
+        let record = VcfRecord::new(
+            accession.to_string(),
+            start,
+            reference.clone(),
+            vec![alternate.to_ascii_uppercase()],
+        )
+        .with_genome_build(self.build);
+        let mut genomic = vcf_to_genomic_hgvs(&record, 0)?;
+        if let (Some(NaEdit::Insertion { .. }), Some(after)) = (
+            genomic.loc_edit.edit.inner(),
+            genomic
+                .loc_edit
+                .location
+                .start
+                .inner()
+                .map(|position| position.base)
+                .filter(|base| *base > 1),
+        ) {
+            genomic.loc_edit.location =
+                GenomeInterval::new(GenomePos::new(after - 1), GenomePos::new(after));
+        }
+        let variant = HgvsVariant::Genome(genomic);
         let reference_mismatch = self
             .provider
             .get_genomic_sequence(accession, start - 1, start - 1 + reference.len() as u64)
             .ok()
             .map(|genome| genome.to_ascii_uppercase())
             .filter(|genome| *genome != reference);
-        let variant = parse_hgvs(&format!("{accession}:g.{edit}")).map_err(failed)?;
-        let projected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            Ok::<_, ferro_hgvs::FerroError>((
-                self.projector.project_to_genomic_normalized(&variant)?,
-                self.projector.project_variant_all(&variant)?,
-            ))
-        }))
-        .map_err(|_| HgvsSkip::Failed("the HGVS library panicked".to_string()))?
-        .map_err(failed)?;
-        let normalized = projected.0.to_string();
+        let (normalized, projections) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                Ok::<_, FerroError>((
+                    self.projector.project_to_genomic_normalized(&variant)?,
+                    self.projector.project_variant_all(&variant)?,
+                ))
+            }))
+            .map_err(|_| HgvsError::Panicked)??;
+        let normalized = normalized.to_string();
         let (genomic_accession, genomic) = split(&normalized)
             .map(|(accession, genomic)| (accession.to_string(), genomic.to_string()))
             .unwrap_or_else(|| (accession.to_string(), normalized.clone()));
         let base = |accession: &str| accession.split('.').next().unwrap_or(accession).to_string();
-        let mut transcripts = projected
-            .1
+        let mut transcripts = projections
             .into_iter()
             .filter_map(|projection| {
                 let text = projection
@@ -328,11 +354,10 @@ impl Engine {
         })
     }
 
-    pub fn locate(&self, accession: &str, description: &str) -> Result<GenomicSpan, Error> {
-        let invalid = |reason: &str| {
-            Error::ParsingError(format!(
-                "Invalid HGVS search {accession}:{description}: {reason}"
-            ))
+    pub fn locate(&self, accession: &str, description: &str) -> Result<GenomicSpan, HgvsError> {
+        let invalid = |reason: &'static str| HgvsError::InvalidSearch {
+            expression: format!("{accession}:{description}"),
+            reason,
         };
         let genomic_axis = description.starts_with(['g', 'G']);
         let transcript = self
@@ -346,11 +371,7 @@ impl Engine {
                 ));
             }
             Some(model) => format!("{}({accession})", model.contig),
-            None if self
-                .chromosomes
-                .iter()
-                .any(|(candidate, _)| *candidate == accession) =>
-            {
+            None if self.refseq(accession) == Some(accession) => {
                 if !genomic_axis {
                     return Err(invalid("a chromosome accession only takes g. positions"));
                 }
@@ -395,75 +416,16 @@ impl Engine {
             return Err(invalid("the position is uncertain"));
         };
         let accession = genomic.accession.to_string();
-        let chromosome = self
-            .chromosomes
-            .iter()
-            .find(|(candidate, _)| *candidate == accession)
-            .map(|(_, chromosome)| *chromosome)
-            .ok_or_else(|| {
-                Error::ValueError(format!(
-                    "Contig {accession} has no RefSeq accession on this reference."
-                ))
+        let contig = self
+            .refseq(&accession)
+            .and_then(|accession| self.aliases.refseq_to_ucsc(accession))
+            .ok_or_else(|| HgvsError::UnmappedAccession {
+                accession: accession.clone(),
             })?;
         Ok(GenomicSpan {
-            contig: format!("chr{chromosome}"),
+            contig: contig.to_string(),
             start: start.base.min(end.base),
             end: start.base.max(end.base),
         })
     }
 }
-
-const GRCH38_CHROMOSOMES: &[(&str, &str)] = &[
-    ("NC_000001.11", "1"),
-    ("NC_000002.12", "2"),
-    ("NC_000003.12", "3"),
-    ("NC_000004.12", "4"),
-    ("NC_000005.10", "5"),
-    ("NC_000006.12", "6"),
-    ("NC_000007.14", "7"),
-    ("NC_000008.11", "8"),
-    ("NC_000009.12", "9"),
-    ("NC_000010.11", "10"),
-    ("NC_000011.10", "11"),
-    ("NC_000012.12", "12"),
-    ("NC_000013.11", "13"),
-    ("NC_000014.9", "14"),
-    ("NC_000015.10", "15"),
-    ("NC_000016.10", "16"),
-    ("NC_000017.11", "17"),
-    ("NC_000018.10", "18"),
-    ("NC_000019.10", "19"),
-    ("NC_000020.11", "20"),
-    ("NC_000021.9", "21"),
-    ("NC_000022.11", "22"),
-    ("NC_000023.11", "X"),
-    ("NC_000024.10", "Y"),
-    ("NC_012920.1", "M"),
-];
-
-const GRCH37_CHROMOSOMES: &[(&str, &str)] = &[
-    ("NC_000001.10", "1"),
-    ("NC_000002.11", "2"),
-    ("NC_000003.11", "3"),
-    ("NC_000004.11", "4"),
-    ("NC_000005.9", "5"),
-    ("NC_000006.11", "6"),
-    ("NC_000007.13", "7"),
-    ("NC_000008.10", "8"),
-    ("NC_000009.11", "9"),
-    ("NC_000010.10", "10"),
-    ("NC_000011.9", "11"),
-    ("NC_000012.11", "12"),
-    ("NC_000013.10", "13"),
-    ("NC_000014.8", "14"),
-    ("NC_000015.9", "15"),
-    ("NC_000016.9", "16"),
-    ("NC_000017.10", "17"),
-    ("NC_000018.9", "18"),
-    ("NC_000019.9", "19"),
-    ("NC_000020.10", "20"),
-    ("NC_000021.8", "21"),
-    ("NC_000022.10", "22"),
-    ("NC_000023.10", "X"),
-    ("NC_000024.9", "Y"),
-];

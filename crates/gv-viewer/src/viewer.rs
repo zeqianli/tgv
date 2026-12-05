@@ -21,7 +21,7 @@ use crate::{
 use gv_core::{
     bed::BedEditKind,
     gene::GeneSchema,
-    hgvs::{Engine, GenomicSpan, HgvsStatus},
+    hgvs::{Engine, GenomicSpan, HgvsError, HgvsStatus},
     message::{AlignmentDisplayOption, FeatureSource, Movement, Zoom},
     prelude::*,
     settings::file_name,
@@ -70,7 +70,7 @@ pub enum Effect {
 
 pub enum Wake {
     Request(Option<Request>),
-    HgvsLoaded(Result<Arc<Engine>, String>),
+    HgvsLoaded(Result<Arc<Engine>, HgvsError>),
 }
 
 /// Files to open after the next frame, and where their tracks go.
@@ -121,8 +121,8 @@ pub struct Viewer<Z: Scale> {
     pub session: SessionHandle,
     requests: Requests,
     pub hgvs: HgvsStatus,
-    hgvs_sender: mpsc::UnboundedSender<Result<Arc<Engine>, String>>,
-    hgvs_loaded: mpsc::UnboundedReceiver<Result<Arc<Engine>, String>>,
+    hgvs_sender: mpsc::UnboundedSender<Result<Arc<Engine>, HgvsError>>,
+    hgvs_loaded: mpsc::UnboundedReceiver<Result<Arc<Engine>, HgvsError>>,
     pending_hgvs_search: Option<(String, String)>,
 
     pub scene: Scene,
@@ -280,9 +280,7 @@ impl<Z: Scale> Viewer<Z> {
         log::info!("Loading HGVS data for {reference}");
         std::thread::spawn(move || {
             let started = Instant::now();
-            let loaded = Engine::load(&reference, &cache_dir)
-                .map(Arc::new)
-                .map_err(|error| error.to_string());
+            let loaded = Engine::load(&reference, &cache_dir).map(Arc::new);
             if let Ok(engine) = &loaded {
                 let _ = engine.annotate("chr1", 1_000_000, "G", "A", &HashSet::new());
             }
@@ -297,7 +295,7 @@ impl<Z: Scale> Viewer<Z> {
 
     async fn hgvs_loaded(
         &mut self,
-        loaded: Result<Arc<Engine>, String>,
+        loaded: Result<Arc<Engine>, HgvsError>,
     ) -> Result<Vec<RenderEvent>, crate::Error> {
         self.hgvs = match loaded {
             Ok(engine) => HgvsStatus::Ready(engine),

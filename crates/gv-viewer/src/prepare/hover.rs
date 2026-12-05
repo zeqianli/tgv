@@ -7,7 +7,7 @@ use gv_core::prelude::*;
 use gv_core::{
     alignment::{BaseCoverage, ReadBase},
     gene::{GeneSchema, GeneSegmentSchema, query_segments},
-    hgvs::{Engine, HgvsSkip, HgvsStatus, VariantHgvs},
+    hgvs::{Engine, HgvsError, HgvsStatus, VariantHgvs},
     intervals::IntervalTable,
     stacking::filter_rows,
 };
@@ -178,7 +178,7 @@ pub fn variant_hgvs(
     start: u64,
     reference: &str,
     alternate: &str,
-) -> Result<Result<VariantHgvs, HgvsSkip>, crate::Error> {
+) -> Result<Result<VariantHgvs, HgvsError>, crate::Error> {
     let end = start + reference.len().max(1) as u64 - 1;
     let preferred = state
         .track
@@ -227,7 +227,7 @@ pub fn describe_variants(
                                 alternate,
                             )? {
                                 Ok(annotation) => annotation.summary(),
-                                Err(skip) => skip.to_string(),
+                                Err(error) => error.to_string(),
                             },
                         )
                     })
