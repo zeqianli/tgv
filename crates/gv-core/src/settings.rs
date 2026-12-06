@@ -64,6 +64,7 @@ pub enum FilePath {
     AlignmentPath(AlignmentPath),
     VariantPath(String),
     BedPath(String),
+    SignalPath(String),
     /// A BED track created in the viewer, which has no file until it is first written. The
     /// number makes its name, such as `untitled-1`.
     UntitledBed(u32),
@@ -76,7 +77,8 @@ impl FilePath {
             Self::AlignmentPath(AlignmentPath::Bam { path, .. })
             | Self::AlignmentPath(AlignmentPath::Cram { path, .. })
             | Self::VariantPath(path)
-            | Self::BedPath(path) => Some(path),
+            | Self::BedPath(path)
+            | Self::SignalPath(path) => Some(path),
             Self::UntitledBed(_) => None,
         }
     }
@@ -143,6 +145,11 @@ pub const VARIANT_EXTENSIONS: [&str; 4] = [".vcf", ".vcf.gz", ".vcf.bgz", ".bcf"
 /// are read by region.
 pub const BED_EXTENSIONS: [&str; 4] = [".bed", ".bed.gz", ".bb", ".bigbed"];
 
+/// Signal file extensions. bigWig files, and bgzipped bedGraph files with a `.tbi` or `.csi`
+/// index, are read by region.
+pub const SIGNAL_EXTENSIONS: [&str; 6] =
+    [".bw", ".bigwig", ".bedgraph", ".bedgraph.gz", ".bdg", ".bg"];
+
 /// Classify input files and build the track paths.
 ///
 /// Returns file paths in the same order as the input paths.
@@ -166,13 +173,17 @@ pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Erro
                 .any(|extension| lower.ends_with(extension))
             || BED_EXTENSIONS
                 .iter()
+                .any(|extension| lower.ends_with(extension))
+            || SIGNAL_EXTENSIONS
+                .iter()
                 .any(|extension| lower.ends_with(extension)))
         {
             return Err(Error::CliError(format!(
-                "Unrecognized file format: {}. Supported track formats: .bam, .cram, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
+                "Unrecognized file format: {}. Supported track formats: .bam, .cram, {}, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
                 file,
                 VARIANT_EXTENSIONS.join(", "),
                 BED_EXTENSIONS.join(", "),
+                SIGNAL_EXTENSIONS.join(", "),
             )));
         }
     }
@@ -213,6 +224,11 @@ pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Erro
             .any(|extension| lower.ends_with(extension))
         {
             file_paths.push(FilePath::BedPath(file.clone()));
+        } else if SIGNAL_EXTENSIONS
+            .iter()
+            .any(|extension| lower.ends_with(extension))
+        {
+            file_paths.push(FilePath::SignalPath(file.clone()));
         }
     }
 

@@ -1276,7 +1276,9 @@ impl<Z: Scale> Viewer<Z> {
                 let source = match self.focused {
                     FocusTarget::Reference => reference,
                     FocusTarget::Track(id) => match self.dataset.tracks.get(id).repository_index {
-                        RepositoryFileIndex::Alignment(_) => reference,
+                        RepositoryFileIndex::Alignment(_) | RepositoryFileIndex::Signal(_) => {
+                            reference
+                        }
                         // Uppercase motions do the same as lowercase ones on BED and variant
                         // tracks, for now.
                         RepositoryFileIndex::Bed(index) => FeatureSource::Bed(index),
@@ -1613,6 +1615,7 @@ impl<Z: Scale> Viewer<Z> {
                 RepositoryFileIndex::Alignment(_) => AreaType::Alignment(id),
                 RepositoryFileIndex::Variant(_) => AreaType::Variant(id),
                 RepositoryFileIndex::Bed(_) => AreaType::Bed(id),
+                RepositoryFileIndex::Signal(_) => return Ok(Vec::new()),
             },
         };
         Ok(vec![RenderEvent::Area(area), RenderEvent::Sidebar])
@@ -1745,6 +1748,7 @@ impl<Z: Scale> Viewer<Z> {
                     // Cytobands load once for every contig, whatever the zoom.
                     cytobands: true,
                     files: &files,
+                    bases_per_column: (zoom.bases_per_unit().floor() as u64).max(1),
                     cache: CachePolicy::VIEWER,
                 },
                 &mut self.dataset.repository,

@@ -798,6 +798,9 @@ mod tests {
                     FilePath::VariantPath(format!("sample-{index}.vcf"))
                 }
                 RepositoryFileIndex::Bed(index) => FilePath::BedPath(format!("sample-{index}.bed")),
+                RepositoryFileIndex::Signal(index) => {
+                    FilePath::SignalPath(format!("sample-{index}.bw"))
+                }
             };
             registry.push(index, file_path);
         }

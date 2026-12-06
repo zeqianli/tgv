@@ -34,6 +34,7 @@ pub fn depth(
             },
             RepositoryFileIndex::Variant(index) => state.variants[index].depth()?,
             RepositoryFileIndex::Bed(index) => state.bed_intervals[index].depth()?,
+            RepositoryFileIndex::Signal(_) => 0,
         },
     })
 }

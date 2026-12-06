@@ -27,6 +27,7 @@ pub mod reference;
 pub mod repository;
 pub mod sequence;
 pub mod settings;
+pub mod signal;
 pub mod stacking;
 pub mod state;
 pub mod strand;

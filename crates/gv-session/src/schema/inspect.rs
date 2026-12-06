@@ -6,6 +6,7 @@ use gv_core::{
     bed::{BedSchema, BedTable},
     gene::{GeneSchema, GeneTable},
     prelude::*,
+    signal::{SignalSchema, SignalTable},
     variant::{VariantSchema, VariantTable},
 };
 use polars::prelude::*;
@@ -97,6 +98,12 @@ pub enum TrackSummary {
         overlapping_records: usize,
         truncated: bool,
         items: Vec<BedRecord>,
+    },
+    Signal {
+        track_id: TrackId,
+        overlapping_records: usize,
+        min: Option<f64>,
+        max: Option<f64>,
     },
 }
 
@@ -219,6 +226,21 @@ impl TrackSummary {
             overlapping_records: rows.height(),
             truncated: rows.height() > items.len(),
             items,
+        })
+    }
+
+    pub fn from_signal(
+        track_id: TrackId,
+        signal: &SignalTable,
+        contig_index: usize,
+        region: &InspectInterval,
+    ) -> Result<Self, gv_core::Error> {
+        let rows = signal.query(contig_index, region.start, region.end)?;
+        Ok(Self::Signal {
+            track_id,
+            overlapping_records: rows.height(),
+            min: rows.column(SignalSchema::MIN)?.f64()?.min(),
+            max: rows.column(SignalSchema::MAX)?.f64()?.max(),
         })
     }
 }

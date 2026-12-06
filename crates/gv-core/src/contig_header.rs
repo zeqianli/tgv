@@ -185,7 +185,7 @@ pub enum ContigSource {
     Sequence,
     /// The gene annotation track of the reference.
     GeneTrack,
-    /// A track file: a BAM, VCF, or BED file.
+    /// A track file: a BAM, VCF, BED, or signal file.
     File(RepositoryFileIndex),
 }
 

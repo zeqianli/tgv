@@ -103,6 +103,15 @@ impl TrackRegistry {
             _ => Err(Error::StateError(format!("Track {id} is not a BED track."))),
         }
     }
+
+    pub fn signal_index(&self, id: TrackId) -> Result<usize, Error> {
+        match self.get(id).repository_index {
+            RepositoryFileIndex::Signal(index) => Ok(index),
+            _ => Err(Error::StateError(format!(
+                "Track {id} is not a signal track."
+            ))),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -122,6 +131,7 @@ mod tests {
                 }),
                 Variant(i) => FilePath::VariantPath(format!("{i}.vcf")),
                 Bed(i) => FilePath::BedPath(format!("{i}.bed")),
+                RepositoryFileIndex::Signal(i) => FilePath::SignalPath(format!("{i}.bw")),
             };
             registry.push(index, file_path);
         }

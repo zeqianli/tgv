@@ -8,7 +8,7 @@ use gv_core::{
     alignment::is_url,
     message::Movement,
     prelude::*,
-    settings::{AlignmentPath, BackendType, BamSource, CramReference},
+    settings::{AlignmentPath, BackendType, BamSource, CramReference, SIGNAL_EXTENSIONS},
     tracks::UcscHost,
 };
 use serde::{Deserialize, Serialize};
@@ -193,6 +193,11 @@ impl TryFrom<SessionFile> for Settings {
                 file_paths.push(FilePath::VariantPath(track.path));
             } else if lower.ends_with(".bed") || lower.ends_with(".bed.gz") {
                 file_paths.push(FilePath::BedPath(track.path));
+            } else if SIGNAL_EXTENSIONS
+                .iter()
+                .any(|extension| lower.ends_with(extension))
+            {
+                file_paths.push(FilePath::SignalPath(track.path));
             }
         }
 
@@ -246,7 +251,9 @@ impl<Z: Scale> TryFrom<&Viewer<Z>> for SessionFile {
                 FilePath::AlignmentPath(alignment_path) => {
                     tracks.push(TrackEntry::try_from(alignment_path)?);
                 }
-                FilePath::VariantPath(path) | FilePath::BedPath(path) => {
+                FilePath::VariantPath(path)
+                | FilePath::BedPath(path)
+                | FilePath::SignalPath(path) => {
                     tracks.push(TrackEntry {
                         path: path.clone(),
                         index: None,

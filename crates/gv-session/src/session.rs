@@ -462,7 +462,9 @@ impl Dataset {
             RepositoryFileIndex::Bed(index) => {
                 self.repository.bed_repositories[index].is_modified()
             }
-            RepositoryFileIndex::Alignment(_) | RepositoryFileIndex::Variant(_) => false,
+            RepositoryFileIndex::Alignment(_)
+            | RepositoryFileIndex::Variant(_)
+            | RepositoryFileIndex::Signal(_) => false,
         }
     }
 
@@ -612,6 +614,7 @@ impl Dataset {
                     genes: true,
                     cytobands: false,
                     files: &files,
+                    bases_per_column: 1,
                     cache: CachePolicy::EXACT,
                 },
                 &mut self.repository,
@@ -684,6 +687,12 @@ impl Dataset {
                 RepositoryFileIndex::Bed(index) => TrackSummary::from_bed(
                     id,
                     &self.query.bed_intervals[index],
+                    contig_index,
+                    &region,
+                )?,
+                RepositoryFileIndex::Signal(index) => TrackSummary::from_signal(
+                    id,
+                    &self.query.signals[index],
                     contig_index,
                     &region,
                 )?,
@@ -804,6 +813,7 @@ mod tests {
                     genes: true,
                     cytobands: false,
                     files: &files,
+                    bases_per_column: 1,
                     cache: CachePolicy::VIEWER,
                 },
                 &mut dataset.repository,
