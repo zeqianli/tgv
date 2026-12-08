@@ -245,10 +245,11 @@ pub struct Status<'a> {
     pub waiting: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DropGap {
     pub y: f32,
     pub alpha: f32,
+    pub label: String,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -408,8 +409,21 @@ pub fn render_main(
             Ok(())
         })?;
     }
-    if let Some(gap) = drop_gap {
-        render_drop_gap(layout, gap, palette, window, cx)?;
+    let reorder_gap = mouse_state.reorder.and_then(|preview| {
+        let target = preview.target?;
+        let name = frame
+            .track_labels
+            .get(&preview.track)
+            .map(|label| label.strip_prefix("● ").unwrap_or(label))
+            .unwrap_or("track");
+        Some(DropGap {
+            y: target.y,
+            alpha: 1.0,
+            label: format!("Move {name} here"),
+        })
+    });
+    if let Some(gap) = drop_gap.or(reorder_gap) {
+        render_drop_gap(layout, &gap, palette, window, cx)?;
     }
 
     if let Some(menu) = context_menu {
@@ -423,7 +437,7 @@ pub fn render_main(
 
 fn render_drop_gap(
     layout: &ResolvedMainLayout,
-    gap: DropGap,
+    gap: &DropGap,
     palette: &Palette,
     window: &mut Window,
     cx: &mut App,
@@ -440,15 +454,15 @@ fn render_drop_gap(
         window,
     );
     let note = TextContext::default()
-        .text("Drop to add tracks here")
+        .text(&gap.label)
         .color(palette.SEQUENCE_FOREGROUND_COLOR);
     let width = note.width(window) + 2.0 * CHAR_WIDTH;
-    let note_area = Rect::new(
-        layout.main_area.x + 12.0,
-        gap.y - LINE_HEIGHT / 2.0 - 2.0,
-        width,
-        LINE_HEIGHT + 4.0,
+    let note_height = LINE_HEIGHT + 4.0;
+    let note_y = (gap.y - note_height / 2.0).clamp(
+        layout.window.y,
+        (layout.window.bottom() - note_height).max(layout.window.y),
     );
+    let note_area = Rect::new(layout.main_area.x + 12.0, note_y, width, note_height);
     fill_rect(note_area, to_hsla_with_alpha(color, gap.alpha), window);
     note.paint(
         note_area.x + CHAR_WIDTH,

@@ -275,6 +275,23 @@ pub fn render_main(
         };
     }
 
+    if let Some(target) = mouse_state.reorder.and_then(|preview| preview.target)
+        && target.y >= buf.area.top()
+        && target.y < buf.area.bottom()
+    {
+        let area = Rect::new(
+            layout.terminal_area.x,
+            target.y,
+            layout.terminal_area.width,
+            1,
+        )
+        .intersection(buf.area);
+        let style = Style::default()
+            .fg(to_color(pallete.DROP_TARGET))
+            .add_modifier(Modifier::BOLD);
+        buf.set_string(area.x, area.y, "━".repeat(area.width as usize), style);
+    }
+
     // Track redraws may have overwritten part of the menu, so it is drawn on every frame.
     if let Some(menu) = context_menu {
         menu::render_context_menu(buf, menu, pallete);

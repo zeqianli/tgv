@@ -6,7 +6,7 @@ use crate::{
     jumps::{JumpList, ViewPoint},
     keyboard::{InputMode, KeyboardState},
     keys::Mode,
-    layout::{AreaType, RenderEvent},
+    layout::{AreaType, RenderEvent, TrackOrder},
     menu::{self, MenuItem},
     message::{
         Action, AlignmentOptionUpdate, Anchor, ColumnSpan, ContextMenuTarget, CursorAfter,
@@ -103,7 +103,7 @@ pub struct Viewer<Z: Scale> {
     pub focused: FocusTarget,
     /// File tracks in display order. The registry stays in ID order for lookups, so the order
     /// lives here.
-    pub track_order: Vec<TrackId>,
+    pub track_order: TrackOrder,
     /// The track that the track menu's "Paste" copies. Copying only remembers the track, so a
     /// paste takes its features as they are then.
     pub track_clipboard: Option<TrackId>,
@@ -147,16 +147,12 @@ impl<Z: Scale> Viewer<Z> {
         let zoom = settings
             .zoom
             .map_or_else(Z::default, Z::from_bases_per_unit);
-        let track_order = dataset
-            .tracks
-            .entries
-            .iter()
-            .map(|entry| entry.id)
-            .collect::<Vec<_>>();
+        let track_order = TrackOrder::from_registry(&dataset.tracks);
         let viewport = Viewport::new(
             focus,
             zoom,
             track_order
+                .ids
                 .iter()
                 .map(|&id| FocusTarget::Track(id))
                 .chain([FocusTarget::Reference])
@@ -408,6 +404,7 @@ impl<Z: Scale> Viewer<Z> {
             reference: self.settings.core.reference.to_string(),
             files: self
                 .track_order
+                .ids
                 .iter()
                 .map(|&id| self.dataset.tracks.get(id).file_path.to_string())
                 .collect(),
@@ -686,15 +683,24 @@ impl<Z: Scale> Viewer<Z> {
 
                 Action::Track(TrackAction::NewBedTrack) => {
                     let position = match self.focused {
-                        FocusTarget::Track(focused) => self.display_position(focused) + 1,
-                        FocusTarget::Reference => self.track_order.len(),
+                        FocusTarget::Track(focused) => {
+                            self.track_order
+                                .position(focused)
+                                .expect("file tracks are in the display order")
+                                + 1
+                        }
+                        FocusTarget::Reference => self.track_order.ids.len(),
                     };
                     messages.push(self.new_track_at(position).await?);
                     render_events.push(RenderEvent::All);
                 }
 
                 Action::Track(TrackAction::NewTrackBeside { track, below }) => {
-                    let position = self.display_position(track) + usize::from(below);
+                    let position = self
+                        .track_order
+                        .position(track)
+                        .expect("file tracks are in the display order")
+                        + usize::from(below);
                     messages.push(self.new_track_at(position).await?);
                     render_events.push(RenderEvent::All);
                 }
@@ -831,6 +837,12 @@ impl<Z: Scale> Viewer<Z> {
                     });
                 }
 
+                Action::Track(TrackAction::MoveTrack { track, position }) => {
+                    if self.move_track(track, position) {
+                        render_events.push(RenderEvent::All);
+                    }
+                }
+
                 Action::Track(TrackAction::RemoveTrack { track, force }) => {
                     messages.push(self.remove_track(track, force).await?);
                     render_events.push(RenderEvent::All);
@@ -846,7 +858,11 @@ impl<Z: Scale> Viewer<Z> {
                         continue;
                     };
                     let id = self.dataset.duplicate_bed(source).await?;
-                    let position = self.display_position(target) + 1;
+                    let position = self
+                        .track_order
+                        .position(target)
+                        .expect("file tracks are in the display order")
+                        + 1;
                     self.track_order.insert(position, id);
                     log::info!("Pasted track: source={source} id={id} position={position}");
                     self.apply_track_change().await?;
@@ -1214,8 +1230,12 @@ impl<Z: Scale> Viewer<Z> {
     fn focus_order(&self) -> Vec<FocusTarget> {
         let reference = &self.settings.core.reference;
         let reference_shown = reference.needs_sequence() || reference.needs_track();
-        let tracks = self.track_order.iter().map(|&id| FocusTarget::Track(id));
-        if reference_shown || self.track_order.is_empty() {
+        let tracks = self
+            .track_order
+            .ids
+            .iter()
+            .map(|&id| FocusTarget::Track(id));
+        if reference_shown || self.track_order.ids.is_empty() {
             tracks.chain([FocusTarget::Reference]).collect()
         } else {
             tracks.collect()
@@ -1229,14 +1249,6 @@ impl<Z: Scale> Viewer<Z> {
         if !order.contains(&self.focused) {
             self.focused = order[0];
         }
-    }
-
-    /// A file track's position in the display order.
-    fn display_position(&self, id: TrackId) -> usize {
-        self.track_order
-            .iter()
-            .position(|&track| track == id)
-            .expect("file tracks are in the display order")
     }
 
     /// Moves the focus and returns the areas to redraw. Insert mode stays on its track, so
@@ -1425,6 +1437,15 @@ impl<Z: Scale> Viewer<Z> {
         })
     }
 
+    fn move_track(&mut self, track: TrackId, position: usize) -> bool {
+        let Some((from, to)) = self.track_order.move_track(track, position) else {
+            return false;
+        };
+        log::info!("Moved track: id={track} from={from} to={to}");
+        self.effects.push(Effect::TracksChanged);
+        true
+    }
+
     /// Creates an untitled BED track at a position in the display order, focuses it, and
     /// returns the message to show.
     async fn new_track_at(&mut self, position: usize) -> Result<String, crate::Error> {
@@ -1471,6 +1492,7 @@ impl<Z: Scale> Viewer<Z> {
     /// The tracks with unsaved changes, in display order.
     pub fn modified_tracks(&self) -> Vec<TrackId> {
         self.track_order
+            .ids
             .iter()
             .copied()
             .filter(|&id| self.dataset.is_modified(id))
@@ -1629,12 +1651,10 @@ impl<Z: Scale> Viewer<Z> {
             ));
         }
         if self.focused == FocusTarget::Track(id) {
-            let order = &self.track_order;
-            let position = self.display_position(id);
-            self.focused = order
-                .get(position + 1)
-                .or_else(|| position.checked_sub(1).map(|previous| &order[previous]))
-                .map_or(FocusTarget::Reference, |&track| FocusTarget::Track(track));
+            self.focused = self
+                .track_order
+                .neighbor(id)
+                .map_or(FocusTarget::Reference, FocusTarget::Track);
         }
         if self.track_clipboard == Some(id) {
             self.track_clipboard = None;
@@ -1662,9 +1682,7 @@ impl<Z: Scale> Viewer<Z> {
         };
         log::info!("Opened tracks: ids={ids:?} paths={paths:?} position={position:?}");
         if let Some(position) = position {
-            let position = position.min(self.track_order.len());
-            self.track_order
-                .splice(position..position, ids.iter().copied());
+            self.track_order.splice_at(position, ids.iter().copied());
         }
         self.apply_track_change().await?;
         self.dataset.view.messages = vec![match paths.as_slice() {
@@ -1677,15 +1695,10 @@ impl<Z: Scale> Viewer<Z> {
     /// Updates the display order after tracks were added or removed, and loads the visible
     /// region. Tracks that remain keep their order, and new ones go after the others.
     async fn apply_track_change(&mut self) -> Result<(), crate::Error> {
-        let registry = &self.dataset.tracks;
-        self.track_order.retain(|&id| registry.contains(id));
-        for entry in &registry.entries {
-            if !self.track_order.contains(&entry.id) {
-                self.track_order.push(entry.id);
-            }
-        }
+        self.track_order.sync(&self.dataset.tracks);
         let targets = self
             .track_order
+            .ids
             .iter()
             .map(|&id| FocusTarget::Track(id))
             .chain([FocusTarget::Reference])
@@ -1800,5 +1813,84 @@ fn default_track_view(tracks: &TrackRegistry, target: FocusTarget) -> TrackView 
             TrackView::new(RowLayout::Expanded)
         }
         _ => TrackView::new(RowLayout::Collapsed),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::viewport::ColumnScale;
+    use gv_core::reference::Reference;
+    use gv_core::settings::BackendType;
+    use rstest::rstest;
+
+    async fn viewer_with_three_tracks() -> Viewer<ColumnScale> {
+        let bed = format!(
+            "{}/../tgv/tests/data/simple.bed",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut settings = Settings::default();
+        settings.core.reference = Reference::NoReference;
+        settings.core.backend = BackendType::Local;
+        settings.files = vec![FilePath::BedPath(bed)];
+        let mut viewer = Viewer::<ColumnScale>::new(settings, ViewerKind::Tui)
+            .await
+            .unwrap();
+        viewer.width = 80.0;
+        viewer
+            .handle(vec![
+                Action::Track(TrackAction::NewBedTrack),
+                Action::Track(TrackAction::NewBedTrack),
+            ])
+            .await
+            .unwrap();
+        viewer.take_effects();
+        assert_eq!(viewer.track_order.ids, vec![0, 1, 2]);
+        viewer
+    }
+
+    #[rstest]
+    #[case::first_to_middle(0, 1, vec![1, 0, 2], true)]
+    #[case::first_to_end(0, 2, vec![1, 2, 0], true)]
+    #[case::first_clamped_past_end(0, 9, vec![1, 2, 0], true)]
+    #[case::last_to_top(2, 0, vec![2, 0, 1], true)]
+    #[case::last_to_middle(2, 1, vec![0, 2, 1], true)]
+    #[case::middle_to_top(1, 0, vec![1, 0, 2], true)]
+    #[case::middle_to_end(1, 2, vec![0, 2, 1], true)]
+    #[case::same_position(1, 1, vec![0, 1, 2], false)]
+    #[case::unknown_track(99, 0, vec![0, 1, 2], false)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn move_track_reorders_tracks(
+        #[case] track: TrackId,
+        #[case] position: usize,
+        #[case] expected_order: Vec<TrackId>,
+        #[case] changed: bool,
+    ) {
+        let mut viewer = viewer_with_three_tracks().await;
+        viewer.focused = FocusTarget::Track(1);
+        let events = viewer
+            .handle(vec![Action::Track(TrackAction::MoveTrack {
+                track,
+                position,
+            })])
+            .await
+            .unwrap();
+        assert_eq!(viewer.track_order.ids, expected_order);
+        assert_eq!(viewer.focused, FocusTarget::Track(1));
+        assert_eq!(
+            viewer.focus_order(),
+            expected_order
+                .iter()
+                .map(|&id| FocusTarget::Track(id))
+                .collect::<Vec<_>>()
+        );
+        if changed {
+            assert_eq!(events, vec![RenderEvent::All]);
+            assert_eq!(viewer.take_effects(), vec![Effect::TracksChanged]);
+        } else {
+            assert!(events.is_empty());
+            assert!(viewer.take_effects().is_empty());
+        }
+        viewer.close().await.unwrap();
     }
 }

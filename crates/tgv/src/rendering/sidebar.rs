@@ -177,6 +177,9 @@ pub fn render_sidebar(
             _ => to_color(pallete.FOCUS_NORMAL),
         };
         for (area_type, section) in &layout.sidebar_sections {
+            let dragging = mouse_state.reorder.is_some_and(|preview| {
+                area_type.focus_target() == Some(FocusTarget::Track(preview.track))
+            });
             let focused = match (area_type, focus.target) {
                 (AreaType::Sequence | AreaType::GeneTrack, FocusTarget::Reference) => true,
                 (
@@ -185,7 +188,12 @@ pub fn render_sidebar(
                 ) => *id == focused,
                 _ => false,
             };
-            if focused {
+            if dragging {
+                buf.set_style(
+                    *section,
+                    Style::default().bg(to_color(pallete.MENU_HOVER_BACKGROUND)),
+                );
+            } else if focused {
                 buf.set_style(*section, Style::default().bg(fill));
             }
         }

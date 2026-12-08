@@ -8837,6 +8837,7 @@ dependencies = [
  "libc",
  "log",
  "objc",
+ "rstest",
  "shellexpand",
  "thiserror 2.0.21",
  "tokio",

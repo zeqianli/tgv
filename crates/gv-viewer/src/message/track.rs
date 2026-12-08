@@ -29,6 +29,14 @@ pub enum TrackAction {
         position: usize,
     },
 
+    MoveTrack {
+        /// The stable ID of the track being moved
+        track: TrackId,
+
+        // The final 0-based index in Viewer::track_order where track should end up after the move
+        position: usize,
+    },
+
     SetRowLayout {
         target: FocusTarget,
         rows: RowLayout,
