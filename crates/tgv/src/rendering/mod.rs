@@ -310,7 +310,7 @@ fn render_divider(area: &Rect, buf: &mut Buffer, palette: &Palette, highlighted:
     };
 
     for y in area.top()..area.bottom() {
-        buf.set_string(area.x, y, "-".repeat(area.width as usize), style);
+        buf.set_string(area.x, y, "─".repeat(area.width as usize), style);
     }
 }
 

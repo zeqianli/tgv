@@ -54,7 +54,7 @@ pub fn render_sidebar(
             buf.set_stringn(
                 area.x,
                 area.y,
-                "_".repeat(area.width as usize),
+                "─".repeat(area.width as usize),
                 area.width as usize,
                 separator_style,
             );
