@@ -48,6 +48,9 @@ pub fn render_sidebar(
         _ => palette.FOCUS_NORMAL,
     };
     for (area_type, section) in &layout.sidebar_sections {
+        let dragging = mouse_state.reorder.is_some_and(|preview| {
+            area_type.focus_target() == Some(FocusTarget::Track(preview.track))
+        });
         let focused = match (area_type, focus.target) {
             (AreaType::Sequence | AreaType::GeneTrack, FocusTarget::Reference) => true,
             (
@@ -56,7 +59,18 @@ pub fn render_sidebar(
             ) => *id == focused,
             _ => false,
         };
-        if focused {
+        if dragging {
+            fill_rect(
+                *section,
+                to_hsla_with_alpha(palette.DROP_TARGET, 0.22),
+                window,
+            );
+            fill_rect(
+                Rect::new(section.x, section.y, 3.0, section.height),
+                to_hsla(palette.DROP_TARGET),
+                window,
+            );
+        } else if focused {
             fill_rect(*section, to_hsla(fill), window);
         }
         let highlighted = area_type

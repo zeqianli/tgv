@@ -393,6 +393,10 @@ impl App {
             }
             return;
         }
+        if escape && self.mouse_state.cancel_reorder() {
+            cx.notify();
+            return;
+        }
         if let Some(key) = key_from_keystroke(keystroke) {
             self.hover = None;
             self.send(WorkerMessage::Keys(vec![key]), cx);
@@ -667,6 +671,7 @@ impl App {
         Some(DropGap {
             y: indicator.target.y,
             alpha,
+            label: "Drop to add tracks here".to_string(),
         })
     }
 

@@ -197,6 +197,9 @@ Click a track, or its section in the sidebar, to focus it. Click the sequence or
 focus the reference. Clicking another track in insert mode returns to normal mode. Hovering
 doesn't move the focus.
 
+Drag a file track's section in the sidebar to reorder it among the other file tracks; a line shows
+where it will land when you release. Press `Esc` or right-click to cancel the drag.
+
 Every track has a line below it. Drag the line to resize the track above it, down to one
 row. A track grows into empty space first, then into the tracks below it, then into the tracks
 above it. A shrinking track gives its height to the empty space, or else to the track below it.

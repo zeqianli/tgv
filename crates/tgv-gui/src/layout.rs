@@ -151,7 +151,7 @@ impl MainLayout {
     pub fn new(
         settings: &Settings,
         track_registry: Arc<TrackRegistry>,
-        track_order: &[TrackId],
+        track_order: &TrackOrder,
     ) -> Self {
         let tracks = AreaType::for_tracks(&settings.core.reference, &track_registry, track_order);
         let track_heights = tracks.iter().map(desired_height).collect();
@@ -170,7 +170,7 @@ impl MainLayout {
         &mut self,
         settings: &Settings,
         track_registry: Arc<TrackRegistry>,
-        track_order: &[TrackId],
+        track_order: &TrackOrder,
     ) {
         let rebuilt = Self::new(settings, track_registry, track_order);
         self.track_heights = rebuilt
@@ -445,6 +445,12 @@ pub struct DropTarget {
     pub y: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReorderTarget {
+    pub destination: usize,
+    pub y: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoveringAreaType {
     /// A sidebar section, by index into `sidebar_sections`.
@@ -484,10 +490,11 @@ impl ResolvedMainLayout {
 
     /// The gap nearest to `y` between the file tracks in `track_order`. Above a track's middle,
     /// files go above it; below, they go below it. Without file tracks, they go below the ruler.
-    pub fn drop_target(&self, y: f32, track_order: &[TrackId]) -> DropTarget {
+    pub fn drop_target(&self, y: f32, track_order: &TrackOrder) -> DropTarget {
         // Each track's top and bottom, over all of its areas, such as an alignment's coverage
         // and reads.
         let spans = track_order
+            .ids
             .iter()
             .enumerate()
             .filter_map(|(index, &id)| {
@@ -527,8 +534,149 @@ impl ResolvedMainLayout {
         DropTarget { position, y }
     }
 
+    pub fn reorder_target(
+        &self,
+        y: f32,
+        track_order: &TrackOrder,
+        track: TrackId,
+    ) -> Option<ReorderTarget> {
+        let target = self.drop_target(y, track_order);
+        let destination = track_order.reorder_destination(track, target.position)?;
+        Some(ReorderTarget {
+            destination,
+            y: target.y,
+        })
+    }
+
     /// The width of the track area, in pixels, as the viewer measures it.
     pub fn track_width(&self) -> f64 {
         f64::from(self.main_area.width)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gv_core::{
+        reference::Reference,
+        settings::{AlignmentPath, BamSource, FilePath},
+    };
+    use gv_viewer::viewport::RowLayout;
+    use rstest::rstest;
+
+    fn settings_without_reference() -> Settings {
+        let mut settings = Settings::default();
+        settings.core.reference = Reference::NoReference;
+        settings
+    }
+
+    fn build_layout(
+        indexes: &[RepositoryFileIndex],
+    ) -> (MainLayout, ResolvedMainLayout, TrackOrder) {
+        let settings = settings_without_reference();
+        let mut registry = TrackRegistry::default();
+        let mut labels = HashMap::new();
+        let mut rows = HashMap::new();
+        for &index in indexes {
+            let (file_path, label) = match index {
+                RepositoryFileIndex::Alignment(i) => (
+                    FilePath::AlignmentPath(AlignmentPath::Bam {
+                        path: format!("sample-{i}.bam"),
+                        index: format!("sample-{i}.bam.bai"),
+                        source: BamSource::Local,
+                    }),
+                    format!("sample-{i}.bam"),
+                ),
+                RepositoryFileIndex::Variant(i) => (
+                    FilePath::VariantPath(format!("sample-{i}.vcf")),
+                    format!("sample-{i}.vcf"),
+                ),
+                RepositoryFileIndex::Bed(i) => (
+                    FilePath::BedPath(format!("sample-{i}.bed")),
+                    format!("sample-{i}.bed"),
+                ),
+            };
+            let id = registry.push(index, file_path);
+            labels.insert(id, label);
+            let layout = if matches!(index, RepositoryFileIndex::Alignment(_)) {
+                RowLayout::Expanded
+            } else {
+                RowLayout::Collapsed
+            };
+            rows.insert(FocusTarget::Track(id), TrackRows { layout, depth: 0 });
+        }
+        let order = TrackOrder::from_registry(&registry);
+        let layout = MainLayout::new(&settings, Arc::new(registry), &order);
+        let resolved = layout.resolve(Rect::new(0.0, 0.0, 800.0, 600.0), &labels, &rows);
+        (layout, resolved, order)
+    }
+
+    #[rstest]
+    #[case::first_above_self(0, 20.0, None)]
+    #[case::first_top_of_second(0, 55.0, None)]
+    #[case::first_bottom_of_second(0, 65.0, Some(ReorderTarget { destination: 1, y: 73.0 }))]
+    #[case::first_bottom_of_third(0, 90.0, Some(ReorderTarget { destination: 2, y: 94.0 }))]
+    #[case::middle_top_of_first(1, 30.0, Some(ReorderTarget { destination: 0, y: 28.0 }))]
+    #[case::middle_on_self(1, 60.0, None)]
+    #[case::middle_bottom_of_third(1, 90.0, Some(ReorderTarget { destination: 2, y: 94.0 }))]
+    #[case::last_top_of_first(2, 30.0, Some(ReorderTarget { destination: 0, y: 28.0 }))]
+    #[case::last_top_of_second(2, 55.0, Some(ReorderTarget { destination: 1, y: 49.0 }))]
+    #[case::last_on_self(2, 85.0, None)]
+    fn reorder_target_computes_destination_and_gap(
+        #[case] track: TrackId,
+        #[case] y: f32,
+        #[case] expected: Option<ReorderTarget>,
+    ) {
+        let (_, resolved, order) = build_layout(&[
+            RepositoryFileIndex::Bed(0),
+            RepositoryFileIndex::Bed(1),
+            RepositoryFileIndex::Bed(2),
+        ]);
+        assert_eq!(resolved.reorder_target(y, &order, track), expected);
+    }
+
+    #[test]
+    fn reorder_target_is_none_for_single_track() {
+        let (_, resolved, order) = build_layout(&[RepositoryFileIndex::Bed(0)]);
+        assert_eq!(resolved.reorder_target(0.0, &order, 0), None);
+        assert_eq!(resolved.reorder_target(200.0, &order, 0), None);
+    }
+
+    #[test]
+    fn set_tracks_preserves_heights_after_reordering() {
+        let (mut layout, resolved, _) = build_layout(&[
+            RepositoryFileIndex::Alignment(0),
+            RepositoryFileIndex::Alignment(1),
+        ]);
+        layout.resize_track(FocusTarget::Track(0), 40.0, &resolved);
+        let height_0 = layout.track_heights[layout
+            .tracks
+            .iter()
+            .position(|area| *area == AreaType::Alignment(0))
+            .unwrap()];
+        let height_1 = layout.track_heights[layout
+            .tracks
+            .iter()
+            .position(|area| *area == AreaType::Alignment(1))
+            .unwrap()];
+        let settings = settings_without_reference();
+        let registry = Arc::clone(&layout.track_registry);
+        layout.set_tracks(&settings, registry, &TrackOrder::from(vec![1, 0]));
+        assert_eq!(
+            layout.track_heights[layout
+                .tracks
+                .iter()
+                .position(|area| *area == AreaType::Alignment(0))
+                .unwrap()],
+            height_0
+        );
+        assert_eq!(
+            layout.track_heights[layout
+                .tracks
+                .iter()
+                .position(|area| *area == AreaType::Alignment(1))
+                .unwrap()],
+            height_1
+        );
     }
 }

@@ -241,7 +241,7 @@ async fn offline_sequence_updates_tracks_and_scenes() {
             .cell((vcf_area.x, vcf_area.y - 1))
             .unwrap()
             .symbol(),
-        "_"
+        "─"
     );
     let bed_area = harness.app.resolved_layout.sidebar_labels[2].area;
     assert!(bed_area.height >= 2);

@@ -1,7 +1,7 @@
 use crate::{
     layout::{
-        ALIGNMENT_ROW_HEIGHT, AreaType, HoveringAreaType, PixelView, Rect, ResolvedMainLayout,
-        row_height,
+        ALIGNMENT_ROW_HEIGHT, AreaType, HoveringAreaType, PixelView, Rect, ReorderTarget,
+        ResolvedMainLayout, row_height,
     },
     message::GuiAction,
     rendering::cytoband::CYTOBAND_TEXT_RIGHT_SPACING,
@@ -12,18 +12,26 @@ use gv_core::{message::Movement, prelude::*};
 use gv_viewer::{
     message::{
         Action, Anchor, ContextMenuTarget, FocusTarget, InputAction, InteractionAction,
-        NavigationAction, UpdateLayoutAction,
+        NavigationAction, TrackAction, UpdateLayoutAction,
     },
     prepare::hover,
     viewport::RowLayout,
 };
 
 const ZOOM_PER_PIXEL: f64 = 0.01;
+const REORDER_DRAG_THRESHOLD: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReorderPreview {
+    pub track: TrackId,
+    pub target: Option<ReorderTarget>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DragTarget {
     Area(AreaType),
     Divider(FocusTarget),
+    ReorderTrack(TrackId),
     Sidebar,
 }
 
@@ -31,16 +39,31 @@ enum DragTarget {
 #[derive(Clone, Default)]
 pub struct MouseState {
     drag_target: Option<DragTarget>,
+    press_x: f32,
+    press_y: f32,
     last_x: f32,
     last_y: f32,
     dragged: bool,
     pub hovered_divider: Option<FocusTarget>,
+    pub reorder: Option<ReorderPreview>,
     /// Vertical scrolling that hasn't added up to a whole row yet.
     scroll_remainder: f32,
 }
 
 impl MouseState {
+    pub fn cancel_reorder(&mut self) -> bool {
+        let active = self.reorder.take().is_some()
+            || matches!(self.drag_target, Some(DragTarget::ReorderTrack(_)));
+        if matches!(self.drag_target, Some(DragTarget::ReorderTrack(_))) {
+            self.drag_target = None;
+        }
+        active
+    }
+
     pub fn is_divider_highlighted(&self, area_type: &AreaType) -> bool {
+        if matches!(self.drag_target, Some(DragTarget::ReorderTrack(_))) {
+            return false;
+        }
         match area_type {
             AreaType::Divider(target) => {
                 self.hovered_divider == Some(*target)
@@ -75,17 +98,26 @@ impl MouseState {
     ) -> Result<Vec<GuiAction>, crate::Error> {
         let mut actions = Vec::new();
         let hovered = layout.get_area_type_at_position(x, y);
+        self.press_x = x;
+        self.press_y = y;
         self.last_x = x;
         self.last_y = y;
         self.drag_target =
             matches!(hovered, HoveringAreaType::SidebarDivider).then_some(DragTarget::Sidebar);
         self.dragged = false;
+        self.reorder = None;
         // Clicking a track or its sidebar section focuses it. Hovering doesn't, so the
         // pointer can't undo a focus chosen with the keyboard.
         if let Some(target) =
             Self::hovered_area(layout, hovered).and_then(|area| area.focus_target())
         {
             actions.push(Action::Input(InputAction::Focus(target)).into());
+            if matches!(hovered, HoveringAreaType::Sidebar(_))
+                && let FocusTarget::Track(id) = target
+                && frame.track_order.ids.len() >= 2
+            {
+                self.drag_target = Some(DragTarget::ReorderTrack(id));
+            }
         }
         if let HoveringAreaType::Track(track_index) = hovered {
             let (area, rect) = layout.areas[track_index];
@@ -124,12 +156,13 @@ impl MouseState {
     }
 
     pub fn handle_right_mouse_down(
-        &self,
+        &mut self,
         x: f32,
         y: f32,
         layout: &ResolvedMainLayout,
         view: &PixelView,
     ) -> Vec<GuiAction> {
+        self.cancel_reorder();
         let mut actions = Vec::new();
         let hovered = layout.get_area_type_at_position(x, y);
         let target = match hovered {
@@ -179,6 +212,9 @@ impl MouseState {
         let hovered = layout.get_area_type_at_position(x, y);
         self.hovered_divider = divider_at(layout, hovered, y);
         if !left_pressed {
+            self.drag_target = None;
+            self.reorder = None;
+            self.dragged = false;
             actions.push(GuiAction::Hover(Self::describe(x, y, frame, layout, view)?));
             return Ok(actions);
         }
@@ -196,6 +232,15 @@ impl MouseState {
             } else {
                 // Keep the fraction of a pixel for the next move.
                 return Ok(actions);
+            }
+        } else if let Some(DragTarget::ReorderTrack(track)) = self.drag_target {
+            if self.reorder.is_some()
+                || (x - self.press_x).hypot(y - self.press_y) >= REORDER_DRAG_THRESHOLD
+            {
+                self.reorder = Some(ReorderPreview {
+                    track,
+                    target: layout.reorder_target(y, &frame.track_order, track),
+                });
             }
         } else if let Some(DragTarget::Area(area)) = self.drag_target {
             match area {
@@ -239,6 +284,21 @@ impl MouseState {
         view: &PixelView,
     ) -> Result<Vec<GuiAction>, crate::Error> {
         let mut actions = Vec::new();
+        if let Some(DragTarget::ReorderTrack(track)) = self.drag_target {
+            if self.reorder.take().is_some()
+                && let Some(target) = layout.reorder_target(y, &frame.track_order, track)
+            {
+                actions.push(
+                    Action::Track(TrackAction::MoveTrack {
+                        track,
+                        position: target.destination,
+                    })
+                    .into(),
+                );
+            }
+            self.drag_target = None;
+            return Ok(actions);
+        }
         // A click on a read, without dragging, shows its details.
         if !self.dragged
             && let Some(DragTarget::Area(AreaType::Alignment(track))) = self.drag_target
@@ -271,6 +331,7 @@ impl MouseState {
                 .into(),
             );
         }
+        self.reorder = None;
         self.drag_target = None;
         Ok(actions)
     }
@@ -464,4 +525,229 @@ fn feature_row_at(
 /// The zoom for a scale step, as the `z` and `o` keys send it.
 pub fn zoom_step(zoom_in: bool) -> Action {
     Action::from(if zoom_in { Zoom::In(2) } else { Zoom::Out(2) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::MainLayout;
+    use gv_core::{
+        contig_header::ContigHeader, hgvs::HgvsStatus, reference::Reference, settings::FilePath,
+    };
+    use gv_viewer::{
+        keyboard::KeyboardState,
+        layout::TrackOrder,
+        prepare::rows::TrackRows,
+        settings::Settings,
+        viewer::Scene,
+        viewport::{PixelScale, TrackView, Viewport},
+    };
+    use rstest::rstest;
+    use std::{collections::HashMap, sync::Arc};
+
+    fn test_scene(count: usize, with_reference: bool) -> (Frame, ResolvedMainLayout, PixelView) {
+        let mut settings = Settings::default();
+        settings.core.reference = if with_reference {
+            Reference::Hg38
+        } else {
+            Reference::NoReference
+        };
+        let mut registry = TrackRegistry::default();
+        let mut labels = HashMap::new();
+        let mut rows = HashMap::new();
+        let mut tracks = HashMap::new();
+        for index in 0..count {
+            let path = format!("track-{index}.bed");
+            let id = registry.push(
+                RepositoryFileIndex::Bed(index),
+                FilePath::BedPath(path.clone()),
+            );
+            labels.insert(id, path);
+            rows.insert(
+                FocusTarget::Track(id),
+                TrackRows {
+                    layout: RowLayout::Collapsed,
+                    depth: 0,
+                },
+            );
+            tracks.insert(FocusTarget::Track(id), TrackView::new(RowLayout::Collapsed));
+        }
+        rows.insert(
+            FocusTarget::Reference,
+            TrackRows {
+                layout: RowLayout::Collapsed,
+                depth: 0,
+            },
+        );
+        tracks.insert(FocusTarget::Reference, TrackView::new(RowLayout::Collapsed));
+        let track_order = TrackOrder::from_registry(&registry);
+        let tracks_arc = Arc::new(registry);
+        let layout = MainLayout::new(&settings, Arc::clone(&tracks_arc), &track_order);
+        let resolved = layout.resolve(Rect::new(0.0, 0.0, 800.0, 600.0), &labels, &rows);
+        let viewport = Viewport::new(Focus::default(), PixelScale::default(), tracks);
+        let frame = Frame {
+            revision: 0,
+            state: State::new(
+                settings.core.reference.clone(),
+                ContigHeader::new(settings.core.reference.clone()),
+            )
+            .unwrap(),
+            tracks: tracks_arc,
+            track_order,
+            track_labels: labels,
+            viewport: viewport.clone(),
+            track_rows: rows,
+            keyboard_state: KeyboardState::default(),
+            focused: FocusTarget::Reference,
+            hgvs: HgvsStatus::Idle,
+            focus_name: String::new(),
+            focus_modified: false,
+            scene: Scene::Main,
+            effects: Vec::new(),
+            exit: false,
+        };
+        let view = PixelView {
+            viewport,
+            offset: 0.0,
+        };
+        (frame, resolved, view)
+    }
+
+    #[rstest]
+    #[case::first_to_second(35.0, 65.0, 0, 1, 73.0)]
+    #[case::first_to_third(35.0, 90.0, 0, 2, 94.0)]
+    #[case::third_to_first(85.0, 30.0, 2, 0, 28.0)]
+    #[case::third_to_second(85.0, 55.0, 2, 1, 49.0)]
+    fn dragging_sidebar_track_reorders_on_mouse_up(
+        #[case] start_y: f32,
+        #[case] end_y: f32,
+        #[case] track: TrackId,
+        #[case] destination: usize,
+        #[case] gap_y: f32,
+    ) {
+        let (frame, layout, view) = test_scene(3, false);
+        let mut mouse = MouseState::default();
+
+        let down = mouse
+            .handle_left_mouse_down(40.0, start_y, 1, &frame, &layout, &view)
+            .unwrap();
+        assert_eq!(
+            down,
+            vec![Action::Input(InputAction::Focus(FocusTarget::Track(track))).into()]
+        );
+        assert_eq!(mouse.reorder, None);
+
+        let moved = mouse
+            .handle_mouse_move(40.0, end_y, true, &frame, &layout, &view)
+            .unwrap();
+        assert!(moved.is_empty());
+        assert_eq!(
+            mouse.reorder,
+            Some(ReorderPreview {
+                track,
+                target: Some(ReorderTarget {
+                    destination,
+                    y: gap_y,
+                }),
+            })
+        );
+        assert!(!mouse.is_divider_highlighted(&AreaType::Divider(FocusTarget::Track(0))));
+
+        let up = mouse
+            .handle_mouse_up(40.0, end_y, &frame, &layout, &view)
+            .unwrap();
+        assert_eq!(
+            up,
+            vec![
+                Action::Track(TrackAction::MoveTrack {
+                    track,
+                    position: destination,
+                })
+                .into()
+            ]
+        );
+        assert_eq!(mouse.reorder, None);
+    }
+
+    #[test]
+    fn small_jitter_click_in_sidebar_does_not_start_reorder() {
+        let (frame, layout, view) = test_scene(3, false);
+        let mut mouse = MouseState::default();
+
+        mouse
+            .handle_left_mouse_down(40.0, 35.0, 1, &frame, &layout, &view)
+            .unwrap();
+        mouse
+            .handle_mouse_move(41.0, 37.0, true, &frame, &layout, &view)
+            .unwrap();
+        assert_eq!(mouse.reorder, None);
+        let up = mouse
+            .handle_mouse_up(41.0, 37.0, &frame, &layout, &view)
+            .unwrap();
+        assert!(up.is_empty());
+    }
+
+    #[test]
+    fn sidebar_divider_resizes_instead_of_reordering() {
+        let (frame, layout, view) = test_scene(3, false);
+        let mut mouse = MouseState::default();
+
+        mouse
+            .handle_left_mouse_down(40.0, 48.0, 1, &frame, &layout, &view)
+            .unwrap();
+        let moved = mouse
+            .handle_mouse_move(40.0, 60.0, true, &frame, &layout, &view)
+            .unwrap();
+        assert_eq!(
+            moved,
+            vec![
+                Action::from(UpdateLayoutAction::ResizeTrack {
+                    target: FocusTarget::Track(0),
+                    delta: 12,
+                })
+                .into()
+            ]
+        );
+        assert_eq!(mouse.reorder, None);
+    }
+
+    #[test]
+    fn release_outside_window_cancel_and_right_click_clear_reorder() {
+        let (frame, layout, view) = test_scene(3, false);
+        let mut mouse = MouseState::default();
+
+        mouse
+            .handle_left_mouse_down(40.0, 35.0, 1, &frame, &layout, &view)
+            .unwrap();
+        mouse
+            .handle_mouse_move(40.0, 90.0, true, &frame, &layout, &view)
+            .unwrap();
+        assert!(mouse.reorder.is_some());
+        mouse
+            .handle_mouse_move(40.0, 90.0, false, &frame, &layout, &view)
+            .unwrap();
+        assert_eq!(mouse.reorder, None);
+
+        mouse
+            .handle_left_mouse_down(40.0, 35.0, 1, &frame, &layout, &view)
+            .unwrap();
+        mouse
+            .handle_mouse_move(40.0, 90.0, true, &frame, &layout, &view)
+            .unwrap();
+        assert!(mouse.cancel_reorder());
+        assert_eq!(mouse.reorder, None);
+        let up = mouse
+            .handle_mouse_up(40.0, 90.0, &frame, &layout, &view)
+            .unwrap();
+        assert!(up.is_empty());
+
+        mouse
+            .handle_left_mouse_down(40.0, 35.0, 1, &frame, &layout, &view)
+            .unwrap();
+        mouse
+            .handle_mouse_move(40.0, 90.0, true, &frame, &layout, &view)
+            .unwrap();
+        mouse.handle_right_mouse_down(40.0, 90.0, &layout, &view);
+        assert_eq!(mouse.reorder, None);
+    }
 }
