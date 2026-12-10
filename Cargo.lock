@@ -9455,6 +9455,7 @@ dependencies = [
  "gv-viewer",
  "libc",
  "log",
+ "rstest",
  "thiserror 2.0.21",
  "tokio",
 ]

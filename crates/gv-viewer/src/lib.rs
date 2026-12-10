@@ -19,7 +19,7 @@ pub use error::Error;
 pub mod prelude {
     pub use crate::{
         keyboard::{InputMode, KeyboardState},
-        layout::AreaType,
+        layout::{AreaType, TrackOrder},
         message::Action,
         viewer::{Effect, Scene, Viewer},
         viewport::{ColumnScale, PixelScale, Scale, Viewport},

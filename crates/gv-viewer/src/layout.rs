@@ -1,6 +1,96 @@
 use crate::message::FocusTarget;
 use gv_core::{prelude::*, reference::Reference};
 
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TrackOrder {
+    pub ids: Vec<TrackId>,
+}
+
+impl From<Vec<TrackId>> for TrackOrder {
+    fn from(ids: Vec<TrackId>) -> Self {
+        Self { ids }
+    }
+}
+
+impl TrackOrder {
+    pub fn from_registry(registry: &TrackRegistry) -> Self {
+        Self {
+            ids: registry.entries.iter().map(|entry| entry.id).collect(),
+        }
+    }
+
+    pub fn position(&self, id: TrackId) -> Option<usize> {
+        self.ids.iter().position(|&track| track == id)
+    }
+
+    pub fn insert(&mut self, position: usize, id: TrackId) {
+        let position = position.min(self.ids.len());
+        self.ids.insert(position, id);
+    }
+
+    pub fn splice_at(&mut self, position: usize, ids: impl IntoIterator<Item = TrackId>) {
+        let position = position.min(self.ids.len());
+        self.ids.splice(position..position, ids);
+    }
+
+    pub fn move_track(&mut self, track: TrackId, position: usize) -> Option<(usize, usize)> {
+        let from = self.position(track)?;
+        let to = position.min(self.ids.len() - 1);
+        if from == to {
+            return None;
+        }
+        self.ids.remove(from);
+        self.ids.insert(to, track);
+        Some((from, to))
+    }
+
+    /// Computes the final 0-based index in this order when moving `track` to `gap`.
+    ///
+    /// - `self`: the current display order of file tracks, from top to bottom.
+    /// - `track`: the stable ID of the track being dragged.
+    /// - `gap`: the boundary slot (`0..=self.ids.len()`) the pointer targets:
+    ///
+    /// ```text
+    /// gap 0  ─────────────  (above ids[0])
+    ///        ids[0]
+    /// gap 1  ─────────────  (between ids[0] and ids[1])
+    ///        ids[1]
+    /// gap 2  ─────────────  (below ids[1])
+    /// ```
+    ///
+    /// Returns `None` if `track` is not in this order, or if `gap` is directly above or below
+    /// `track` (where dropping would not change the order). Otherwise returns the destination index
+    /// to pass as `position` in [`crate::message::TrackAction::MoveTrack`].
+    pub fn reorder_destination(&self, track: TrackId, gap: usize) -> Option<usize> {
+        let from = self.position(track)?;
+        let gap = gap.min(self.ids.len());
+        if gap == from || gap == from + 1 {
+            None
+        } else if gap < from {
+            Some(gap)
+        } else {
+            Some(gap - 1)
+        }
+    }
+
+    pub fn neighbor(&self, id: TrackId) -> Option<TrackId> {
+        let position = self.position(id)?;
+        self.ids
+            .get(position + 1)
+            .or_else(|| position.checked_sub(1).map(|previous| &self.ids[previous]))
+            .copied()
+    }
+
+    pub fn sync(&mut self, registry: &TrackRegistry) {
+        self.ids.retain(|&id| registry.contains(id));
+        for entry in &registry.entries {
+            if !self.ids.contains(&entry.id) {
+                self.ids.push(entry.id);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AreaType {
     Cytoband,
@@ -21,7 +111,7 @@ impl AreaType {
     pub fn for_tracks(
         reference: &Reference,
         track_registry: &TrackRegistry,
-        track_order: &[TrackId],
+        track_order: &TrackOrder,
     ) -> Vec<AreaType> {
         let mut areas = vec![];
         if reference.needs_track() {
@@ -31,7 +121,7 @@ impl AreaType {
         areas.push(AreaType::Coordinate);
 
         let mut has_alignment = false;
-        for &id in track_order {
+        for &id in &track_order.ids {
             match track_registry.get(id).repository_index {
                 RepositoryFileIndex::Alignment(_) => {
                     areas.push(AreaType::Coverage(id));
@@ -91,4 +181,99 @@ pub enum RenderEvent {
     Sidebar,
     AllTracks,
     All,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gv_core::settings::FilePath;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::first_above_self(&[10, 20, 30], 10, 0, None)]
+    #[case::first_below_self(&[10, 20, 30], 10, 1, None)]
+    #[case::first_between_second_and_third(&[10, 20, 30], 10, 2, Some(1))]
+    #[case::first_to_end(&[10, 20, 30], 10, 3, Some(2))]
+    #[case::first_clamped_past_end(&[10, 20, 30], 10, 9, Some(2))]
+    #[case::middle_to_top(&[10, 20, 30], 20, 0, Some(0))]
+    #[case::middle_above_self(&[10, 20, 30], 20, 1, None)]
+    #[case::middle_below_self(&[10, 20, 30], 20, 2, None)]
+    #[case::middle_to_end(&[10, 20, 30], 20, 3, Some(2))]
+    #[case::last_to_top(&[10, 20, 30], 30, 0, Some(0))]
+    #[case::last_between_first_and_second(&[10, 20, 30], 30, 1, Some(1))]
+    #[case::last_above_self(&[10, 20, 30], 30, 2, None)]
+    #[case::last_below_self(&[10, 20, 30], 30, 3, None)]
+    #[case::single_track_top(&[10], 10, 0, None)]
+    #[case::single_track_bottom(&[10], 10, 1, None)]
+    #[case::unknown_track(&[10, 20], 99, 0, None)]
+    #[case::empty(&[], 10, 0, None)]
+    fn reorder_destination_maps_gaps(
+        #[case] ids: &[TrackId],
+        #[case] track: TrackId,
+        #[case] gap: usize,
+        #[case] expected: Option<usize>,
+    ) {
+        let order = TrackOrder::from(ids.to_vec());
+        assert_eq!(order.reorder_destination(track, gap), expected);
+    }
+
+    #[rstest]
+    #[case::first_to_middle(10, 1, Some((0, 1)), vec![20, 10, 30])]
+    #[case::first_to_end(10, 2, Some((0, 2)), vec![20, 30, 10])]
+    #[case::clamped_past_end(10, 9, Some((0, 2)), vec![20, 30, 10])]
+    #[case::last_to_top(30, 0, Some((2, 0)), vec![30, 10, 20])]
+    #[case::same_position(20, 1, None, vec![10, 20, 30])]
+    #[case::unknown_track(99, 0, None, vec![10, 20, 30])]
+    fn move_track_updates_order(
+        #[case] track: TrackId,
+        #[case] position: usize,
+        #[case] expected_move: Option<(usize, usize)>,
+        #[case] expected_ids: Vec<TrackId>,
+    ) {
+        let mut order = TrackOrder::from(vec![10, 20, 30]);
+        assert_eq!(order.move_track(track, position), expected_move);
+        assert_eq!(order.ids, expected_ids);
+    }
+
+    #[rstest]
+    #[case::first_picks_next(&[10, 20, 30], 10, Some(20))]
+    #[case::middle_picks_next(&[10, 20, 30], 20, Some(30))]
+    #[case::last_picks_previous(&[10, 20, 30], 30, Some(20))]
+    #[case::only_track(&[10], 10, None)]
+    #[case::unknown_track(&[10, 20], 99, None)]
+    fn neighbor_picks_fallback_focus(
+        #[case] ids: &[TrackId],
+        #[case] track: TrackId,
+        #[case] expected: Option<TrackId>,
+    ) {
+        let order = TrackOrder::from(ids.to_vec());
+        assert_eq!(order.neighbor(track), expected);
+    }
+
+    #[test]
+    fn sync_keeps_existing_order_and_appends_new_tracks() {
+        let mut registry = TrackRegistry::default();
+        let a = registry.push(
+            RepositoryFileIndex::Bed(0),
+            FilePath::BedPath("a.bed".into()),
+        );
+        let b = registry.push(
+            RepositoryFileIndex::Bed(1),
+            FilePath::BedPath("b.bed".into()),
+        );
+        let c = registry.push(
+            RepositoryFileIndex::Bed(2),
+            FilePath::BedPath("c.bed".into()),
+        );
+        let mut order = TrackOrder::from(vec![c, a, b]);
+
+        registry.remove(a);
+        let d = registry.push(
+            RepositoryFileIndex::Bed(2),
+            FilePath::BedPath("d.bed".into()),
+        );
+        order.sync(&registry);
+
+        assert_eq!(order.ids, vec![c, b, d]);
+    }
 }

@@ -4,6 +4,7 @@ use gv_session::{SessionSocket, ViewerKind};
 use gv_viewer::{
     keyboard::KeyboardState,
     keys::Key,
+    layout::TrackOrder,
     message::FocusTarget,
     prepare::rows::{TrackRows, track_rows},
     settings::Settings,
@@ -37,7 +38,7 @@ pub struct Frame {
     pub revision: u64,
     pub state: State,
     pub tracks: Arc<TrackRegistry>,
-    pub track_order: Vec<TrackId>,
+    pub track_order: TrackOrder,
     /// Sidebar labels by track: the file name, with `● ` before tracks with unsaved changes.
     pub track_labels: HashMap<TrackId, String>,
     pub viewport: Viewport<PixelScale>,

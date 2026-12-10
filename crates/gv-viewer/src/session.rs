@@ -214,7 +214,7 @@ impl<Z: Scale> TryFrom<&Viewer<Z>> for SessionFile {
 
         let mut tracks = Vec::new();
 
-        for &id in &app.track_order {
+        for &id in &app.track_order.ids {
             match &app.dataset.tracks.get(id).file_path {
                 FilePath::AlignmentPath(alignment_path) => {
                     tracks.push(TrackEntry::try_from(alignment_path)?);

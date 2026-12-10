@@ -180,25 +180,33 @@ impl App {
 
                     Ok(Event::Key(key_event)) if key_event.kind == KeyEventKind::Press => {
                         self.mouse_state.last_hover = None;
-                        let actions = if self.popup.is_some() {
-                            vec![UiAction::ClosePopup.into()]
-                        } else if self.context_menu.is_some() {
-                            // The menu is mouse-only. Escape closes it, and other keys wait.
-                            if key_event.code == event::KeyCode::Esc {
-                                vec![UiAction::CloseContextMenu.into()]
-                            } else {
-                                Vec::new()
-                            }
+                        if self.popup.is_none()
+                            && self.context_menu.is_none()
+                            && key_event.code == event::KeyCode::Esc
+                            && self.mouse_state.cancel_reorder()
+                        {
+                            Ok(vec![RenderEvent::All])
                         } else {
-                            match key_from_event(*key_event) {
-                                Some(key) => self
-                                    .viewer
-                                    .keyboard_state
-                                    .handle_key_event(key, &self.viewer.dataset.view)?,
-                                None => Vec::new(),
-                            }
-                        };
-                        self.handle(actions).await // TODO: this should not error out?
+                            let actions = if self.popup.is_some() {
+                                vec![UiAction::ClosePopup.into()]
+                            } else if self.context_menu.is_some() {
+                                // The menu is mouse-only. Escape closes it, and other keys wait.
+                                if key_event.code == event::KeyCode::Esc {
+                                    vec![UiAction::CloseContextMenu.into()]
+                                } else {
+                                    Vec::new()
+                                }
+                            } else {
+                                match key_from_event(*key_event) {
+                                    Some(key) => self
+                                        .viewer
+                                        .keyboard_state
+                                        .handle_key_event(key, &self.viewer.dataset.view)?,
+                                    None => Vec::new(),
+                                }
+                            };
+                            self.handle(actions).await // TODO: this should not error out?
+                        }
                     }
 
                     Ok(Event::Mouse(mouse_event))
@@ -216,6 +224,7 @@ impl App {
                     }
 
                     Ok(Event::Mouse(mouse_event)) if self.viewer.scene == Scene::Main => {
+                        let reorder_before = self.mouse_state.reorder;
                         let actions = match &mut self.context_menu {
                             Some(menu) => menu.handle_mouse_event(*mouse_event),
                             None => self.mouse_state.handle_mouse_event(
@@ -227,7 +236,11 @@ impl App {
                             )?,
                         };
 
-                        self.handle(actions).await // TODO: this should not error out?
+                        let mut events = self.handle(actions).await?;
+                        if self.mouse_state.reorder != reorder_before {
+                            events.push(RenderEvent::All);
+                        }
+                        Ok(events)
                     }
 
                     Ok(Event::Paste(text))

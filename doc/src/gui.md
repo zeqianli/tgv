@@ -58,6 +58,7 @@ keys and commands also provide these actions.
 |---|---|
 | Drag | Pan. Over an alignment or an expanded track, a vertical drag also scrolls its rows. |
 | Drag the line below a track | Resize the track, down to one row. |
+| Drag a file track in the sidebar | Reorder the track; a line shows where it will land. Press `Esc` or right-click to cancel. |
 | Horizontal scroll | Pan. |
 | Vertical scroll | Scroll the rows of the alignment or expanded track under the pointer, or the open popup. |
 | Pinch (macOS only) | Zoom around the pointer. |
