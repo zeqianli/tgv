@@ -16,7 +16,6 @@ log.workspace = true
 noodles.workspace = true
 polars.workspace = true
 serde.workspace = true
-shellexpand.workspace = true
 shlex.workspace = true
 strum.workspace = true
 thiserror.workspace = true

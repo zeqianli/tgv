@@ -10,7 +10,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use polars::prelude::DataFrame;
-use sqlx::{MySqlPool, Row, mysql::MySqlPoolOptions};
+use sqlx::{AssertSqlSafe, MySqlPool, Row, mysql::MySqlPoolOptions};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -169,7 +169,7 @@ impl UcscDbTrackService {
 
     /// The columns of a table.
     async fn gene_columns(&self, track_name: &str) -> Result<Vec<String>, Error> {
-        let rows = sqlx::query(&format!("SHOW COLUMNS FROM {track_name}"))
+        let rows = sqlx::query(AssertSqlSafe(format!("SHOW COLUMNS FROM {track_name}")))
             .fetch_all(&*self.pool)
             .await?;
         rows.iter()
@@ -403,7 +403,7 @@ impl TrackService for UcscDbTrackService {
             region.end()
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(region.end()) // A UCSC start must be strictly below the inclusive tgv end.
             .bind(region.start()) // UCSC ends are exclusive, while tgv starts are inclusive.
@@ -457,7 +457,7 @@ impl TrackService for UcscDbTrackService {
             gene_name
         );
         let started = Instant::now();
-        let gene_row: Option<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_row: Option<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(gene_name)
             .fetch_optional(&*self.pool)
             .await?;
@@ -521,7 +521,7 @@ impl TrackService for UcscDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(u32::try_from(coord).unwrap()) // coord is 1-based inclusive, UCSC is 0-based exclusive
             .bind(u32::try_from(k + 1).unwrap())
@@ -584,7 +584,7 @@ impl TrackService for UcscDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(u32::try_from(coord.saturating_sub(1)).unwrap()) // coord is 1-based inclusive, UCSC is 0-based inclusive
             .bind(u32::try_from(k + 1).unwrap())
@@ -648,7 +648,7 @@ impl TrackService for UcscDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(u32::try_from(coord).unwrap()) // coord is 1-based inclusive, UCSC is 0-based exclusive
             .bind(u32::try_from(k + 1).unwrap())
@@ -711,7 +711,7 @@ impl TrackService for UcscDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(u32::try_from(coord.saturating_sub(1)).unwrap()) // coord is 1-based inclusive, UCSC is 0-based inclusive
             .bind(u32::try_from(k + 1).unwrap())

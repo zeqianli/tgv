@@ -5,7 +5,7 @@ use crate::{
     reference::Reference,
 };
 use clap::ValueEnum;
-use std::fmt;
+use std::{borrow::Cow, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq, ValueEnum, Default)]
 pub enum BackendType {
@@ -106,6 +106,20 @@ pub fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+pub fn expand_tilde(path: &str) -> Cow<'_, str> {
+    if path != "~" && !path.starts_with("~/") && !path.starts_with("~\\") {
+        return Cow::Borrowed(path);
+    }
+    let home = std::env::var("HOME")
+        .ok()
+        .or_else(|| std::env::var("USERPROFILE").ok())
+        .filter(|value| !value.is_empty());
+    match home {
+        Some(home) => Cow::Owned(format!("{home}{}", &path[1..])),
+        None => Cow::Borrowed(path),
+    }
+}
+
 /// Dataset settings: the reference and how to reach its services. The files a dataset shows
 /// are not settings; `TrackRegistry` records them.
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -130,7 +144,7 @@ impl Default for Settings {
             reference: Reference::default(),
             backend: BackendType::default(), // Default backend
             ucsc_host: UcscHost::default(),
-            cache_dir: shellexpand::tilde("~/.tgv").to_string(),
+            cache_dir: expand_tilde("~/.tgv").into_owned(),
             quality_encoding: QualityEncodingSetting::default(),
             min_mapq: 0,
         }

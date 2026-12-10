@@ -76,7 +76,7 @@ struct StackedSparkline {
 
     data: Vec<(Vec<usize>, Color)>, // bottom, top
 
-    bar_set: Set,
+    bar_set: Set<'static>,
 }
 
 impl Default for StackedSparkline {

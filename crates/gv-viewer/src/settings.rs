@@ -10,7 +10,7 @@ use clap::{Args, ValueEnum};
 use gv_core::alignment::QualityEncodingSetting;
 use gv_core::message::Movement;
 use gv_core::prelude::*;
-use gv_core::settings::{BackendType, classify_and_build_tracks};
+use gv_core::settings::{BackendType, classify_and_build_tracks, expand_tilde};
 use gv_core::tracks::UcscHost;
 use std::path::PathBuf;
 
@@ -171,7 +171,7 @@ impl ViewerArgs {
         }
 
         if let Some(ref d) = self.cache_dir {
-            settings.core.cache_dir = shellexpand::tilde(d).to_string();
+            settings.core.cache_dir = expand_tilde(d).into_owned();
         }
 
         if let Some(phred) = self.phred {
@@ -292,8 +292,7 @@ impl TryFrom<&ViewerArgs> for Settings {
 
         let files = classify_and_build_tracks(&cli.files)?;
 
-        let cache_dir =
-            shellexpand::tilde(cli.cache_dir.as_deref().unwrap_or("~/.tgv")).to_string();
+        let cache_dir = expand_tilde(cli.cache_dir.as_deref().unwrap_or("~/.tgv")).into_owned();
         let debug = cli.debug_enabled();
 
         Ok(Self {

@@ -8,7 +8,7 @@ use gv_core::{
     prelude::*,
     settings::{
         AlignmentPath, BED_EXTENSIONS, BackendType, BamSource, CramReference, SIGNAL_EXTENSIONS,
-        VARIANT_EXTENSIONS,
+        VARIANT_EXTENSIONS, expand_tilde,
     },
     tracks::UcscHost,
 };
@@ -80,7 +80,7 @@ impl SessionFile {
         } else {
             format!("~/.tgv/sessions/{name}.toml")
         };
-        PathBuf::from(shellexpand::tilde(&raw).as_ref())
+        PathBuf::from(expand_tilde(&raw).as_ref())
     }
 
     pub fn from_path(path: &Path) -> Result<Self, crate::Error> {

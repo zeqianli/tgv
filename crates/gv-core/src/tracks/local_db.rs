@@ -11,7 +11,7 @@ use crate::{
 use async_trait::async_trait;
 use polars::prelude::DataFrame;
 use sqlx::{
-    Row,
+    AssertSqlSafe, Row,
     sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions},
 };
 use std::collections::HashMap;
@@ -104,9 +104,9 @@ impl LocalDbTrackService {
         {
             return Ok(());
         }
-        let stale: bool = sqlx::query_scalar(&format!(
+        let stale: bool = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT EXISTS(SELECT 1 FROM {track_name} WHERE txStart != chromStart OR txEnd != chromEnd)"
-        ))
+        )))
         .fetch_one(&*self.pool)
         .await?;
         if !stale {
@@ -120,7 +120,7 @@ impl LocalDbTrackService {
             "Database query: database=local-sqlite sql=\"{sql}\" context=repair gene table converted from bigBed track={track_name}"
         );
         let started = Instant::now();
-        let result = sqlx::query(&sql).execute(&*self.pool).await?;
+        let result = sqlx::query(AssertSqlSafe(sql)).execute(&*self.pool).await?;
         log::info!(
             "Database query result: database=local-sqlite context=repair gene table rows={} elapsed_ms={}",
             result.rows_affected(),
@@ -359,7 +359,7 @@ impl TrackService for LocalDbTrackService {
             region.end()
         );
         let started = Instant::now();
-        let rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(region.end() as i64) // A UCSC start must be strictly below the inclusive tgv end.
             .bind(region.start() as i64) // UCSC ends are exclusive, while tgv starts are inclusive.
@@ -413,7 +413,7 @@ impl TrackService for LocalDbTrackService {
             gene_name
         );
         let started = Instant::now();
-        let gene_row: Option<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_row: Option<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(gene_name)
             .fetch_optional(&*self.pool)
             .await?;
@@ -476,7 +476,7 @@ impl TrackService for LocalDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(coord as i64) // coord is 1-based inclusive, UCSC is 0-based exclusive
             .bind((k + 1) as i64)
@@ -540,7 +540,7 @@ impl TrackService for LocalDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(coord.saturating_sub(1) as i64) // coord is 1-based inclusive, UCSC is 0-based inclusive
             .bind((k + 1) as i64)
@@ -605,7 +605,7 @@ impl TrackService for LocalDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(coord as i64) // coord is 1-based inclusive, UCSC is 0-based exclusive
             .bind((k + 1) as i64)
@@ -669,7 +669,7 @@ impl TrackService for LocalDbTrackService {
             k
         );
         let started = Instant::now();
-        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(sql.as_str())
+        let gene_rows: Vec<UcscGeneRow> = sqlx::query_as(AssertSqlSafe(sql))
             .bind(contig_name)
             .bind(coord.saturating_sub(1) as i64) // coord is 1-based inclusive, UCSC is 0-based inclusive
             .bind((k + 1) as i64)

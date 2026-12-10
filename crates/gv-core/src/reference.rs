@@ -1,4 +1,7 @@
-use crate::{error::Error, settings::FASTA_EXTENSIONS};
+use crate::{
+    error::Error,
+    settings::{FASTA_EXTENSIONS, expand_tilde},
+};
 use std::path::Path;
 // Added: Embed the CSV content as static bytes
 const DEFAULT_DB_CSV: &[u8] = include_bytes!("resources/defaultDb.csv");
@@ -148,7 +151,7 @@ impl std::str::FromStr for Reference {
 /// Expands `~` and makes a custom reference path absolute, so it stays valid when a session is
 /// resumed from another working directory.
 fn absolute_path(path: &str) -> Result<String, Error> {
-    let absolute = std::path::absolute(shellexpand::tilde(path).as_ref())?;
+    let absolute = std::path::absolute(expand_tilde(path).as_ref())?;
     absolute.to_str().map(str::to_owned).ok_or_else(|| {
         Error::IOError(format!(
             "The reference path {} is not valid UTF-8.",

@@ -11,7 +11,6 @@ use crate::{
     },
     settings::{FilePath, file_name},
 };
-use async_compat::Compat;
 use bigtools::{BigBedRead, utils::reopen::ReopenableFile};
 use futures::TryStreamExt;
 use noodles::{bgzf, csi, csi::BinningIndex};
@@ -22,6 +21,7 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Cursor},
 };
+use tokio_util::compat::Compat;
 
 pub struct PlainBed {
     pub path: String,

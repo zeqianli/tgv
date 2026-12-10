@@ -73,15 +73,15 @@ impl App {
 
 impl App {
     /// Main loop
-    pub async fn run<B: Backend>(
-        &mut self,
-        terminal: &mut Terminal<B>,
-    ) -> Result<(), crate::Error> {
+    pub async fn run<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> Result<(), crate::Error>
+    where
+        B::Error: Send + Sync + 'static,
+    {
         log::info!("Starting the app event loop");
         let mut resolve_result = Ok(());
         terminal
             .draw(|frame| resolve_result = self.resolve_layout(frame.area()))
-            .map_err(crate::Error::DrawTerminal)?;
+            .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
         resolve_result?;
 
         self.start().await?;
@@ -98,7 +98,7 @@ impl App {
                         let buffer = frame.buffer_mut();
                         render_result = self.render(buffer, &render_events);
                     })
-                    .map_err(crate::Error::DrawTerminal)?;
+                    .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
                 render_result?;
             }
             render_events.clear();
@@ -266,7 +266,10 @@ impl App {
         Ok(())
     }
 
-    fn suspend<B: Backend>(&self, terminal: &mut Terminal<B>) -> Result<(), crate::Error> {
+    fn suspend<B: Backend>(&self, terminal: &mut Terminal<B>) -> Result<(), crate::Error>
+    where
+        B::Error: Send + Sync + 'static,
+    {
         execute!(
             std::io::stdout(),
             PopKeyboardEnhancementFlags,
@@ -274,7 +277,9 @@ impl App {
             DisableBracketedPaste
         )?;
         ratatui::restore();
-        terminal.show_cursor().map_err(crate::Error::DrawTerminal)?;
+        terminal
+            .show_cursor()
+            .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
 
         if let Err(e) = std::process::Command::new("kill")
             .args(["-TSTP", &std::process::id().to_string()])
@@ -291,7 +296,9 @@ impl App {
             EnableBracketedPaste,
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
         )?;
-        terminal.clear().map_err(crate::Error::DrawTerminal)?;
+        terminal
+            .clear()
+            .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
         Ok(())
     }
 

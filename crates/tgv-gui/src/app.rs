@@ -14,7 +14,6 @@ use crate::{
     menu::ContextMenu,
     message::GuiAction,
     mouse::{MouseState, zoom_step},
-    pinch::{Pinch, PinchMonitor},
     rendering::{
         self, DropGap, Status, TextContext, TextPopupLayout, TrackFocus,
         colors::{Palette, to_hsla},
@@ -24,7 +23,7 @@ use crate::{
 use gpui::{
     App as GpuiApp, Context, DragMoveEvent, ExternalPaths, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
-    PathPromptOptions, Render, ScrollWheelEvent, Styled, Window, canvas, div, px,
+    PathPromptOptions, PinchEvent, Render, ScrollEvent, Styled, Window, canvas, div, px,
 };
 use gv_core::message::{BasesPerUnit, Movement, Zoom};
 use gv_viewer::{
@@ -37,7 +36,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 const LOADING_NOTICE_DELAY: Duration = Duration::from_millis(150);
 const DROP_FADE_IN: Duration = Duration::from_millis(120);
@@ -77,8 +76,6 @@ pub struct App {
     /// The track width the worker was told.
     width_sent: f64,
     pub focus_handle: FocusHandle,
-    /// Forwards trackpad pinches while the window lives.
-    _pinch_monitor: PinchMonitor,
     /// Where dragged files will go, while files are dragged over the window.
     drop_indicator: Option<DropIndicator>,
 }
@@ -93,18 +90,6 @@ impl App {
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 if this.update(cx, |app, cx| app.receive(event, cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-        let (pinches, mut pinch_steps) = unbounded_channel();
-        cx.spawn(async move |this, cx| {
-            while let Some(Pinch { factor, x }) = pinch_steps.recv().await {
-                if this
-                    .update(cx, |app, cx| app.on_pinch(factor, x, cx))
-                    .is_err()
-                {
                     break;
                 }
             }
@@ -127,7 +112,6 @@ impl App {
             waiting_since: None,
             width_sent: 0.0,
             focus_handle: cx.focus_handle(),
-            _pinch_monitor: PinchMonitor::install(pinches),
             drop_indicator: None,
         }
     }
@@ -552,7 +536,7 @@ impl App {
         }
     }
 
-    fn on_scroll_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         if self.popup.is_some() {
             let delta = event.delta.pixel_delta(px(rendering::LINE_HEIGHT));
             self.popup_scroll_remainder -= f32::from(delta.y);
@@ -590,8 +574,9 @@ impl App {
     }
 
     /// Zooms around the pointer for each step of a trackpad pinch.
-    fn on_pinch(&mut self, factor: f64, x: f32, cx: &mut Context<Self>) {
-        if self.popup.is_some()
+    fn on_pinch(&mut self, event: &PinchEvent, cx: &mut Context<Self>) {
+        if event.delta == 0.0
+            || self.popup.is_some()
             || self.context_menu.is_some()
             || self
                 .frame
@@ -600,7 +585,13 @@ impl App {
         {
             return;
         }
-        self.handle(vec![GuiAction::ZoomAround { factor, x }], cx);
+        self.handle(
+            vec![GuiAction::ZoomAround {
+                factor: 1.0 + f64::from(event.delta),
+                x: f32::from(event.position.x),
+            }],
+            cx,
+        );
     }
 
     /// Shows where dragged files will go, as the pointer moves over the window.
@@ -764,9 +755,8 @@ impl Render for App {
             .on_mouse_move(
                 cx.listener(|app, event: &MouseMoveEvent, _, cx| app.on_mouse_move(event, cx)),
             )
-            .on_scroll_wheel(
-                cx.listener(|app, event: &ScrollWheelEvent, _, cx| app.on_scroll_wheel(event, cx)),
-            )
+            .on_scroll(cx.listener(|app, event: &ScrollEvent, _, cx| app.on_scroll(event, cx)))
+            .on_pinch(cx.listener(|app, event: &PinchEvent, _, cx| app.on_pinch(event, cx)))
             .on_drag_move(
                 cx.listener(|app, event: &DragMoveEvent<ExternalPaths>, _, cx| {
                     app.on_file_drag(f32::from(event.event.position.y), cx)

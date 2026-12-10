@@ -166,7 +166,14 @@ impl TextContext {
             return Ok(0.0);
         }
         let line = self.shape(window);
-        line.paint(point(px(x), px(y)), px(line_height), window, cx)?;
+        line.paint(
+            point(px(x), px(y)),
+            px(line_height),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        )?;
         Ok(f32::from(line.width))
     }
 

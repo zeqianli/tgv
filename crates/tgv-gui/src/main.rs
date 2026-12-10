@@ -1,8 +1,7 @@
 use clap::Parser;
-use gpui::{
-    AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size,
-};
+use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use gv_core::logging::{init_file_logging_with_level, timestamped_log_file_name};
+use gv_core::settings::expand_tilde;
 use gv_viewer::session::SessionFile;
 use std::path::PathBuf;
 use tgv_gui::{
@@ -47,7 +46,7 @@ fn main() -> Result<(), tgv_gui::Error> {
 
     // The worker opens the dataset while the window starts.
     let (worker, events) = WorkerHandle::spawn(settings.clone());
-    Application::new().run(move |cx| {
+    gpui_platform::application().run(move |cx| {
         let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
         let window = cx.open_window(
             WindowOptions {
@@ -61,7 +60,8 @@ fn main() -> Result<(), tgv_gui::Error> {
             },
             |window, cx| {
                 let app = cx.new(|cx| App::new(settings, worker, events, cx));
-                window.focus(&app.read(cx).focus_handle);
+                let focus_handle = app.read(cx).focus_handle.clone();
+                window.focus(&focus_handle, cx);
                 // Closing the window quits through the viewer, which refuses while tracks have
                 // unsaved changes.
                 let weak = app.downgrade();
@@ -72,18 +72,22 @@ fn main() -> Result<(), tgv_gui::Error> {
                 app
             },
         );
-        match window {
-            Ok(_) => cx.activate(true),
-            Err(error) => {
-                log::error!("Failed to open the window: {error}");
-                cx.quit();
-            }
-        }
+        cx.spawn(async move |cx| {
+            let result = window.await;
+            cx.update(|cx| match result {
+                Ok(_) => cx.activate(true),
+                Err(error) => {
+                    log::error!("Failed to open the window: {error}");
+                    cx.quit();
+                }
+            });
+        })
+        .detach();
     });
     log::info!("The window closed");
     Ok(())
 }
 
 fn default_log_file_path() -> PathBuf {
-    PathBuf::from(shellexpand::tilde("~/.tgv").as_ref()).join(timestamped_log_file_name())
+    PathBuf::from(expand_tilde("~/.tgv").as_ref()).join(timestamped_log_file_name())
 }
