@@ -13,7 +13,7 @@ use aws_credential_types::provider::{
 use noodles::{csi, csi::BinningIndex, tabix};
 use opendal::{FuturesAsyncReader, Operator, services};
 use reqsign::{AwsCredential, AwsCredentialLoad};
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 use tokio::sync::{Mutex, OnceCell};
 
 static AWS_SETTINGS: OnceCell<AwsSettings> = OnceCell::const_new();
@@ -223,6 +223,18 @@ impl S3Object {
             self.key,
         );
     }
+}
+
+pub fn read_local_tabix_or_csi_index(path: &str) -> Result<Option<Box<dyn BinningIndex>>, Error> {
+    let tbi = format!("{path}.tbi");
+    if Path::new(&tbi).exists() {
+        return Ok(Some(Box::new(tabix::fs::read(tbi)?)));
+    }
+    let csi = format!("{path}.csi");
+    if Path::new(&csi).exists() {
+        return Ok(Some(Box::new(csi::fs::read(csi)?)));
+    }
+    Ok(None)
 }
 
 /// Reads the tabix index next to a bgzipped object, or its CSI index when there is no tabix

@@ -137,6 +137,8 @@ impl Default for Settings {
     }
 }
 
+pub const FASTA_EXTENSIONS: [&str; 6] = [".fa", ".fasta", ".fa.gz", ".fasta.gz", ".fna", ".fna.gz"];
+
 /// Variant file extensions. Bgzipped VCF files with a `.tbi` or `.csi` index, and BCF files
 /// with a `.csi` index, are read by region.
 pub const VARIANT_EXTENSIONS: [&str; 4] = [".vcf", ".vcf.gz", ".vcf.bgz", ".bcf"];
@@ -154,83 +156,54 @@ pub const SIGNAL_EXTENSIONS: [&str; 6] =
 ///
 /// Returns file paths in the same order as the input paths.
 pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Error> {
-    for file in files {
-        let lower = file.to_lowercase();
-        if lower.ends_with(".fa")
-            || lower.ends_with(".fasta")
-            || lower.ends_with(".fa.gz")
-            || lower.ends_with(".fasta.gz")
-            || lower.ends_with(".fna")
-            || lower.ends_with(".fna.gz")
-        {
-            return Err(Error::CliError(
-                "FASTA reference files must be passed with -g/--reference, not as positional input files.".to_string(),
-            ));
-        } else if !(lower.ends_with(".bam")
-            || lower.ends_with(".cram")
-            || VARIANT_EXTENSIONS
-                .iter()
-                .any(|extension| lower.ends_with(extension))
-            || BED_EXTENSIONS
-                .iter()
-                .any(|extension| lower.ends_with(extension))
-            || SIGNAL_EXTENSIONS
-                .iter()
-                .any(|extension| lower.ends_with(extension)))
-        {
-            return Err(Error::CliError(format!(
-                "Unrecognized file format: {}. Supported track formats: .bam, .cram, {}, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
-                file,
-                VARIANT_EXTENSIONS.join(", "),
-                BED_EXTENSIONS.join(", "),
-                SIGNAL_EXTENSIONS.join(", "),
-            )));
-        }
-    }
-
-    let mut file_paths = Vec::new();
-    for file in files {
-        let lower = file.to_lowercase();
-        if lower.ends_with(".bam") {
-            let index = format!("{file}.bai");
-            file_paths.push(FilePath::AlignmentPath(AlignmentPath::Bam {
-                path: file.clone(),
-                index,
-                source: if is_url(file.as_str()) {
-                    BamSource::S3
-                } else {
-                    BamSource::Local
-                },
-            }));
-        } else if lower.ends_with(".cram") {
-            if is_url(file) {
-                return Err(Error::UnsupportedRemoteFormat {
-                    url: file.clone(),
-                    format: "CRAM",
-                });
+    files
+        .iter()
+        .map(|file| {
+            let lower = file.to_lowercase();
+            let has_extension =
+                |extensions: &[&str]| extensions.iter().any(|ext| lower.ends_with(ext));
+            if has_extension(&FASTA_EXTENSIONS) {
+                Err(Error::CliError(
+                    "FASTA reference files must be passed with -g/--reference, not as positional input files."
+                        .to_string(),
+                ))
+            } else if lower.ends_with(".bam") {
+                Ok(FilePath::AlignmentPath(AlignmentPath::Bam {
+                    path: file.clone(),
+                    index: format!("{file}.bai"),
+                    source: if is_url(file) {
+                        BamSource::S3
+                    } else {
+                        BamSource::Local
+                    },
+                }))
+            } else if lower.ends_with(".cram") {
+                if is_url(file) {
+                    return Err(Error::UnsupportedRemoteFormat {
+                        url: file.clone(),
+                        format: "CRAM",
+                    });
+                }
+                Ok(FilePath::AlignmentPath(AlignmentPath::Cram {
+                    path: file.clone(),
+                    crai: format!("{file}.crai"),
+                    reference: CramReference::Genome,
+                }))
+            } else if has_extension(&VARIANT_EXTENSIONS) {
+                Ok(FilePath::VariantPath(file.clone()))
+            } else if has_extension(&BED_EXTENSIONS) {
+                Ok(FilePath::BedPath(file.clone()))
+            } else if has_extension(&SIGNAL_EXTENSIONS) {
+                Ok(FilePath::SignalPath(file.clone()))
+            } else {
+                Err(Error::CliError(format!(
+                    "Unrecognized file format: {}. Supported track formats: .bam, .cram, {}, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
+                    file,
+                    VARIANT_EXTENSIONS.join(", "),
+                    BED_EXTENSIONS.join(", "),
+                    SIGNAL_EXTENSIONS.join(", "),
+                )))
             }
-            file_paths.push(FilePath::AlignmentPath(AlignmentPath::Cram {
-                path: file.clone(),
-                crai: format!("{file}.crai"),
-                reference: CramReference::Genome,
-            }));
-        } else if VARIANT_EXTENSIONS
-            .iter()
-            .any(|extension| lower.ends_with(extension))
-        {
-            file_paths.push(FilePath::VariantPath(file.clone()));
-        } else if BED_EXTENSIONS
-            .iter()
-            .any(|extension| lower.ends_with(extension))
-        {
-            file_paths.push(FilePath::BedPath(file.clone()));
-        } else if SIGNAL_EXTENSIONS
-            .iter()
-            .any(|extension| lower.ends_with(extension))
-        {
-            file_paths.push(FilePath::SignalPath(file.clone()));
-        }
-    }
-
-    Ok(file_paths)
+        })
+        .collect()
 }

@@ -31,16 +31,12 @@ const QUERY_REMOTE_BAM: &str = "query the BAM";
 pub struct BamRepository {
     bam_path: String,
     bai_path: String,
-
     index: bai::Index,
-
     header: Header,
 }
 
 impl BamRepository {
     async fn new(bam_path: &str, bai_path: &str) -> Result<Self, Error> {
-        use tokio::fs::File;
-
         if !Path::new(bam_path).exists() {
             return Err(Error::NotAFile(bam_path.to_string()));
         }
@@ -72,7 +68,6 @@ impl BamRepository {
         Ok(Self {
             bam_path: bam_path.to_string(),
             bai_path: bai_path.to_string(),
-
             index,
             header,
         })
@@ -82,10 +77,8 @@ impl BamRepository {
 pub struct CramRepository {
     cram_path: String,
     crai_path: String,
-
     index: crai::Index,
     header: Header,
-
     reference: fasta::Repository,
     reference_contig: Option<String>,
 }
@@ -98,6 +91,12 @@ impl CramRepository {
         sequence_service: Option<&SequenceRepositoryEnum>,
         contig_header: &ContigHeader,
     ) -> Result<Self, Error> {
+        if is_url(cram_path) {
+            return Err(Error::UnsupportedRemoteFormat {
+                url: cram_path.to_owned(),
+                format: "CRAM",
+            });
+        }
         if !Path::new(cram_path).exists() {
             return Err(Error::NotAFile(cram_path.to_string()));
         }
@@ -140,11 +139,8 @@ impl CramRepository {
 pub struct RemoteBamRepository {
     object: S3Object,
     index_object: S3Object,
-
     index: bai::Index,
-
     header: Header,
-
     operator: Operator,
 }
 
@@ -153,7 +149,6 @@ impl RemoteBamRepository {
         let object = S3Object::parse(s3_bam_path)?;
         let index_object = S3Object::parse(s3_bai_path)?;
         let operator = object.operator().await?;
-        // The index can live in another bucket.
         let index_operator = if index_object.bucket == object.bucket {
             operator.clone()
         } else {
@@ -194,10 +189,8 @@ fn get_contig_names_and_lengths_from_header(
         .collect_vec())
 }
 
-/// An alignment file and the quality encoding its records use.
 pub struct AlignmentRepository {
     pub source: AlignmentRepositoryEnum,
-    /// An automatic setting resolves at the first load with qualities and stays fixed after.
     pub quality_encoding: QualityEncodingSetting,
     pub min_mapq: u8,
 }
@@ -218,8 +211,6 @@ impl AlignmentRepository {
         })
     }
 
-    /// Reads the alignments in a region. `contig_name` is the file's name for the region's
-    /// contig, or `None` when the file doesn't have it, which reads nothing.
     pub async fn read_alignment(
         &mut self,
         region: &Region,
@@ -245,7 +236,6 @@ pub enum AlignmentRepositoryEnum {
 }
 
 impl AlignmentRepositoryEnum {
-    /// The alignment file's header, which names the references that records point to.
     pub fn header(&self) -> &Header {
         match self {
             Self::Bam(inner) => &inner.header,
@@ -291,9 +281,7 @@ impl AlignmentRepositoryEnum {
             )),
         }
     }
-}
 
-impl AlignmentRepositoryEnum {
     pub async fn read_alignment(
         &mut self,
         region: &Region,
@@ -333,114 +321,97 @@ impl AlignmentRepositoryEnum {
         let mut records = Vec::new();
         let mut batch = Vec::with_capacity(RECORD_BATCH_SIZE);
         let mut tables = AlignmentTables::default();
-        match query_region {
-            Some(query_region) => {
-                match self {
-                    AlignmentRepositoryEnum::Bam(inner) => {
-                        // Reopen the reader because repeated queries at the same BGZF offset
-                        // can otherwise reuse a completed seek and return no records.
-                        let file = File::open(&inner.bam_path).await.map_err(|source| {
-                            Error::FileOperationError {
-                                operation: "open the BAM",
-                                path: inner.bam_path.clone().into(),
-                                source,
-                            }
-                        })?;
-                        let mut reader = bam::r#async::io::Reader::new(file);
-                        let mut query = reader
-                            .query(&inner.header, &inner.index, &query_region)?
-                            .records();
-
-                        while let Some(record) = query.try_next().await? {
-                            if !passes_mapq(record.mapping_quality()) {
-                                continue;
-                            }
-                            batch.push(RecordBuf::try_from_alignment_record(
-                                &inner.header,
-                                &record,
-                            )?);
-                            if batch.len() == RECORD_BATCH_SIZE {
-                                tables = tables.add_records(
-                                    &batch,
-                                    quality_encoding.resolve(&batch),
-                                    reference_sequence,
-                                    region.contig_index(),
-                                )?;
-                                records.append(&mut batch);
-                            }
-                        }
-                    }
-                    AlignmentRepositoryEnum::RemoteBam(inner) => {
-                        let stream = inner
-                            .object
-                            .open_read(&inner.operator, QUERY_REMOTE_BAM)
-                            .await?;
-                        let mut reader = bam::r#async::io::Reader::new(stream);
-                        let read_error = inner.object.read_error(QUERY_REMOTE_BAM);
-                        let mut query = reader
-                            .query(&inner.header, &inner.index, &query_region)
-                            .map_err(&read_error)?
-                            .records();
-
-                        while let Some(record) = query.try_next().await.map_err(&read_error)? {
-                            if !passes_mapq(record.mapping_quality()) {
-                                continue;
-                            }
-                            batch.push(RecordBuf::try_from_alignment_record(
-                                &inner.header,
-                                &record,
-                            )?);
-                            if batch.len() == RECORD_BATCH_SIZE {
-                                tables = tables.add_records(
-                                    &batch,
-                                    quality_encoding.resolve(&batch),
-                                    reference_sequence,
-                                    region.contig_index(),
-                                )?;
-                                records.append(&mut batch);
-                            }
-                        }
-                    }
-                    AlignmentRepositoryEnum::Cram(inner) => {
-                        let contig = query_region.name().to_string();
-                        if inner.reference_contig.as_ref() != Some(&contig) {
-                            inner.reference.clear();
-                            inner.reference_contig = Some(contig.clone());
-                        }
-                        let file = File::open(&inner.cram_path).await.map_err(|source| {
-                            Error::FileOperationError {
-                                operation: "open the CRAM",
-                                path: inner.cram_path.clone().into(),
-                                source,
-                            }
-                        })?;
-                        let mut reader = cram::r#async::io::reader::Builder::default()
-                            .set_reference_sequence_repository(inner.reference.clone())
-                            .build_from_reader(file);
-                        let read_error = |error| decode_error(error, &inner.cram_path, &contig);
-                        let mut query = reader
-                            .query(&inner.header, &inner.index, &query_region)
-                            .map_err(read_error)?
-                            .records();
-
-                        while let Some(record) = query.try_next().await.map_err(read_error)? {
-                            if !passes_mapq(record.mapping_quality()) {
-                                continue;
-                            }
-                            batch.push(record);
-                            if batch.len() == RECORD_BATCH_SIZE {
-                                tables = tables.add_records(
-                                    &batch,
-                                    quality_encoding.resolve(&batch),
-                                    reference_sequence,
-                                    region.contig_index(),
-                                )?;
-                                records.append(&mut batch);
-                            }
-                        }
-                    }
-                };
+        let mut push_record = |record: RecordBuf| -> Result<(), Error> {
+            batch.push(record);
+            if batch.len() == RECORD_BATCH_SIZE {
+                tables = std::mem::take(&mut tables).add_records(
+                    &batch,
+                    quality_encoding.resolve(&batch),
+                    reference_sequence,
+                    region.contig_index(),
+                )?;
+                records.append(&mut batch);
             }
+            Ok(())
+        };
+
+        match query_region {
+            Some(query_region) => match self {
+                AlignmentRepositoryEnum::Bam(inner) => {
+                    let file = File::open(&inner.bam_path).await.map_err(|source| {
+                        Error::FileOperationError {
+                            operation: "open the BAM",
+                            path: inner.bam_path.clone().into(),
+                            source,
+                        }
+                    })?;
+                    let mut reader = bam::r#async::io::Reader::new(file);
+                    let mut query = reader
+                        .query(&inner.header, &inner.index, &query_region)?
+                        .records();
+
+                    while let Some(record) = query.try_next().await? {
+                        if !passes_mapq(record.mapping_quality()) {
+                            continue;
+                        }
+                        push_record(RecordBuf::try_from_alignment_record(
+                            &inner.header,
+                            &record,
+                        )?)?;
+                    }
+                }
+                AlignmentRepositoryEnum::RemoteBam(inner) => {
+                    let stream = inner
+                        .object
+                        .open_read(&inner.operator, QUERY_REMOTE_BAM)
+                        .await?;
+                    let mut reader = bam::r#async::io::Reader::new(stream);
+                    let read_error = inner.object.read_error(QUERY_REMOTE_BAM);
+                    let mut query = reader
+                        .query(&inner.header, &inner.index, &query_region)
+                        .map_err(&read_error)?
+                        .records();
+
+                    while let Some(record) = query.try_next().await.map_err(&read_error)? {
+                        if !passes_mapq(record.mapping_quality()) {
+                            continue;
+                        }
+                        push_record(RecordBuf::try_from_alignment_record(
+                            &inner.header,
+                            &record,
+                        )?)?;
+                    }
+                }
+                AlignmentRepositoryEnum::Cram(inner) => {
+                    let contig = query_region.name().to_string();
+                    if inner.reference_contig.as_ref() != Some(&contig) {
+                        inner.reference.clear();
+                        inner.reference_contig = Some(contig.clone());
+                    }
+                    let file = File::open(&inner.cram_path).await.map_err(|source| {
+                        Error::FileOperationError {
+                            operation: "open the CRAM",
+                            path: inner.cram_path.clone().into(),
+                            source,
+                        }
+                    })?;
+                    let mut reader = cram::r#async::io::reader::Builder::default()
+                        .set_reference_sequence_repository(inner.reference.clone())
+                        .build_from_reader(file);
+                    let read_error = |error| decode_error(error, &inner.cram_path, &contig);
+                    let mut query = reader
+                        .query(&inner.header, &inner.index, &query_region)
+                        .map_err(read_error)?
+                        .records();
+
+                    while let Some(record) = query.try_next().await.map_err(read_error)? {
+                        if !passes_mapq(record.mapping_quality()) {
+                            continue;
+                        }
+                        push_record(record)?;
+                    }
+                }
+            },
             None => {
                 log::debug!(
                     "Skipped alignment record query because the file does not have the contig: source_type={} path={} index={} region={:?} elapsed_ms={}",
@@ -461,8 +432,6 @@ impl AlignmentRepositoryEnum {
         )?;
         records.append(&mut batch);
         let record_count = records.len();
-        // Records without qualities leave an automatic setting unresolved, and the encoding
-        // does not affect them.
         let encoding = match *quality_encoding {
             QualityEncodingSetting::Phred64 => QualityEncoding::Phred64,
             QualityEncodingSetting::Phred33 | QualityEncodingSetting::Auto => {
@@ -505,15 +474,8 @@ impl AlignmentRepositoryEnum {
         Ok(alignment)
     }
 
-    /// Read BAM headers and return contig namesa and lengths.
-    /// Note that this function does not interprete the contig name as contg vs chromosome.
     pub fn read_header(&self) -> Result<Vec<(String, Option<usize>)>, Error> {
-        let header = match self {
-            AlignmentRepositoryEnum::Bam(inner) => &inner.header,
-            AlignmentRepositoryEnum::RemoteBam(inner) => &inner.header,
-            AlignmentRepositoryEnum::Cram(inner) => &inner.header,
-        };
-        get_contig_names_and_lengths_from_header(header)
+        get_contig_names_and_lengths_from_header(self.header())
     }
 }
 

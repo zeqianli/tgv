@@ -60,10 +60,6 @@ impl IndexedFastaSequenceRepository {
         })
     }
 
-    pub async fn close(&mut self) -> Result<(), Error> {
-        Ok(())
-    }
-
     pub async fn get_all_contigs(&mut self) -> Result<Vec<Contig>, Error> {
         Ok(self
             .index

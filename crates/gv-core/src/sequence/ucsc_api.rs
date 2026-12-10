@@ -143,10 +143,6 @@ impl UCSCApiSequenceRepository {
         })
     }
 
-    pub async fn close(&mut self) -> Result<(), Error> {
-        Ok(())
-    }
-
     pub async fn get_all_contigs(&mut self) -> Result<Vec<Contig>, Error> {
         let query_url = match &self.reference {
             Reference::Hg19 | Reference::Hg38 | Reference::UcscGenome(_) => {

@@ -1,8 +1,6 @@
-//! Columnar BED features for a loaded region, and their table schema.
-
 use crate::{
     error::Error,
-    intervals::{IntervalSchema, IntervalTable, Region},
+    intervals::{IntervalSchema, IntervalTable, Region, is_ucsc_data_line, query_interval_frame},
     stacking::{STACKING_GAP, empty_with_rows, filter_rows, interval_depth, with_stacked_rows},
     table_schema::{ColumnDoc, TableSchema},
 };
@@ -10,17 +8,14 @@ use noodles::bed::{self, feature::record::Strand};
 use polars::prelude::*;
 use std::{io, ops::Range, sync::Arc};
 
-/// BED features overlapping the loaded region of one track.
 #[derive(Debug, Clone)]
 pub struct BedTable {
-    /// Rows are sorted by contig, start, end, and row ID.
     pub data: DataFrame,
     pub contig_index: usize,
     data_complete_left_bound: u64,
     data_complete_right_bound: u64,
 }
 
-/// The ordered columns for BED features.
 pub struct BedSchema;
 
 impl BedSchema {
@@ -31,7 +26,6 @@ impl BedSchema {
     pub const NAME: &'static str = "name";
     pub const SCORE: &'static str = "score";
     pub const STRAND: &'static str = "strand";
-    /// Columns 7 and up, joined by tabs, so writing a file keeps them.
     pub const EXTRA: &'static str = "extra";
 }
 
@@ -96,30 +90,11 @@ impl Default for BedTable {
 
 impl IntervalTable for BedTable {
     fn query(&self, contig_index: usize, start: u64, end: u64) -> Result<DataFrame, Error> {
-        if start == 0 {
-            return Err(Error::ValueError(
-                "Interval queries require a positive start.".into(),
-            ));
-        }
-        if start > end {
-            return Ok(DataFrame::full_null(self.data.schema(), 0));
-        }
-        Ok(self
-            .data
-            .clone()
-            .lazy()
-            .filter(
-                col(BedSchema::CONTIG_INDEX)
-                    .eq(lit(contig_index as u64))
-                    .and(col(BedSchema::START).lt_eq(lit(end)))
-                    .and(col(BedSchema::END).gt_eq(lit(start))),
-            )
-            .collect()?)
+        query_interval_frame(&self.data, contig_index, start, end)
     }
 }
 
 impl BedTable {
-    /// Whether the table holds every feature overlapping the region.
     pub fn depth(&self) -> Result<usize, Error> {
         interval_depth(&self.data)
     }
@@ -130,7 +105,6 @@ impl BedTable {
             && region.end() <= self.data_complete_right_bound
     }
 
-    /// Wraps a frame holding every feature of one contig, read before contig indexes were known.
     pub(super) fn whole_contig(data: &DataFrame, contig_index: usize) -> Result<Self, Error> {
         Ok(Self {
             data: with_stacked_rows(
@@ -149,7 +123,6 @@ impl BedTable {
     }
 }
 
-/// Collects BED features into table columns, numbering rows in the order they are added.
 #[derive(Default)]
 pub(super) struct BedColumns {
     contigs: Vec<u64>,
@@ -159,23 +132,16 @@ pub(super) struct BedColumns {
     scores: Vec<Option<u16>>,
     strands: Vec<Option<&'static str>>,
     extras: Vec<Option<String>>,
-    /// The most standard fields (three to six) that any added line has.
     pub(super) standard_columns: usize,
 }
 
 impl BedColumns {
-    /// Adds a BED line on the given contig, parsed and validated by noodles. Skips blank,
-    /// comment, `track`, and `browser` lines.
-    ///
-    /// The line is read with as many standard fields as it has, up to six. Further columns are
-    /// kept as they are in `EXTRA`.
     pub(super) fn push_line(&mut self, line: &str, contig_index: usize) -> Result<(), Error> {
         let line = line.trim_end();
-        if !is_data_line(line) {
+        if !is_ucsc_data_line(line) {
             return Ok(());
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        // `.` is a common placeholder for a missing score, but noodles requires an integer.
         let score_missing = fields.get(4) == Some(&".");
         let extra = (fields.len() > 6).then(|| fields[6..].join("\t"));
         self.standard_columns = self.standard_columns.max(fields.len().min(6));
@@ -216,7 +182,6 @@ impl BedColumns {
         }
     }
 
-    /// Adds a record whose fields noodles has validated.
     fn push_record<const N: usize>(
         &mut self,
         record: &impl bed::feature::Record<N>,
@@ -225,7 +190,6 @@ impl BedColumns {
         extra: Option<String>,
     ) -> Result<(), Error> {
         let start = record.feature_start()?.get() as u64;
-        // noodles reads an end of 0 as missing, which the check below rejects.
         let end = record
             .feature_end()
             .transpose()?
@@ -257,7 +221,6 @@ impl BedColumns {
         Ok(())
     }
 
-    /// Builds the columns into a frame in the order rows were added, numbering them from 0.
     pub(super) fn into_frame(self) -> Result<DataFrame, Error> {
         Ok(DataFrame::new(
             self.starts.len(),
@@ -304,18 +267,6 @@ impl BedColumns {
     }
 }
 
-/// Whether a BED line holds a feature, rather than being blank, a comment, or a `track` or
-/// `browser` line.
-pub(super) fn is_data_line(line: &str) -> bool {
-    !(line.trim_end().is_empty()
-        || line.starts_with('#')
-        || line.starts_with("track")
-        || line.starts_with("browser"))
-}
-
-/// Parses one line as a noodles record with `N` standard fields.
-///
-/// noodles provides `read_record` for each `N` separately, so callers pass it in.
 fn read_record<const N: usize>(
     line: &str,
     read: impl FnOnce(&mut bed::io::Reader<N, &[u8]>, &mut bed::Record<N>) -> io::Result<usize>,

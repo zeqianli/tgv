@@ -23,8 +23,6 @@ pub enum RepositoryFileIndex {
 }
 
 impl RepositoryFileIndex {
-    /// This index after `removed` leaves the per-kind vectors: `None` for the removed file
-    /// itself, and one lower for later files of the same kind.
     pub fn after_removal(self, removed: Self) -> Option<Self> {
         match (self, removed) {
             _ if self == removed => None,
@@ -45,15 +43,10 @@ impl RepositoryFileIndex {
 
 pub struct Repository {
     pub alignment_repositories: Vec<AlignmentRepository>,
-
     pub variant_repositories: Vec<VariantRepositoryEnum>,
-
     pub bed_repositories: Vec<BedRepositoryEnum>,
-
     pub signal_repositories: Vec<SignalRepositoryEnum>,
-
     pub track_service: Option<TrackServiceEnum>,
-
     pub sequence_service: Option<SequenceRepositoryEnum>,
 }
 
@@ -69,8 +62,6 @@ impl Repository {
         }
     }
 
-    /// Opens the reference services and reads the reference's contigs. Track files open later,
-    /// with [`Repository::open_file`].
     pub async fn new(settings: &Settings) -> Result<(Self, ContigHeader), Error> {
         let started = Instant::now();
         log::info!(
@@ -87,22 +78,15 @@ impl Repository {
             sequence_service: SequenceRepositoryEnum::new(settings)?,
         };
 
-        // Contig header collect contigs from multiple sources.
-        // - If the reference is a ucsc genome: ucsc database (local, mariadb, or api)
-        // - If the reference is a custom indexed fasta or a 2bit file: from the reference file
-        // Track files add theirs when they open, through `merge_contigs`.
         let mut contig_header = ContigHeader::new(settings.reference.clone());
 
-        // Sync contigs from tracks
         match &settings.reference {
             Reference::Hg19
             | Reference::Hg38
             | Reference::UcscGenome(_)
             | Reference::UcscAccession(_) => {
-                repository
-                    .track_service
-                    .as_mut()
-                    .unwrap()
+                let track_service = repository.track_service.as_mut().unwrap();
+                track_service
                     .get_all_contigs(&settings.reference)
                     .await?
                     .into_iter()
@@ -114,53 +98,11 @@ impl Repository {
                             ContigSource::GeneTrack,
                         );
                     });
-            }
-            Reference::BYOIndexedFasta(_) => {
-                if let Some(SequenceRepositoryEnum::IndexedFasta(fasta_sr)) =
-                    repository.sequence_service.as_mut()
-                {
-                    fasta_sr
-                        .get_all_contigs()
-                        .await?
-                        .into_iter()
-                        .for_each(|contig| {
-                            contig_header.update_or_add_contig(
-                                contig.name,
-                                contig.length,
-                                contig.aliases,
-                                ContigSource::Sequence,
-                            );
-                        });
-                } else {
-                    unreachable!()
-                }
-            }
 
-            Reference::BYOTwoBit(path) => {
                 if let Some(SequenceRepositoryEnum::TwoBit(twobit_sr)) =
                     repository.sequence_service.as_mut()
                 {
-                    twobit_sr.add_2bit_file(path)?;
-                } else {
-                    unreachable!()
-                }
-            }
-            _ => {}
-        }
-
-        // Sync sequence repositories
-        match &settings.reference {
-            Reference::Hg19
-            | Reference::Hg38
-            | Reference::UcscGenome(_)
-            | Reference::UcscAccession(_) => {
-                if let Some(SequenceRepositoryEnum::TwoBit(twobit_sr)) =
-                    repository.sequence_service.as_mut()
-                {
-                    repository
-                        .track_service
-                        .as_mut()
-                        .unwrap()
+                    track_service
                         .get_contig_2bit_file_lookup(&settings.reference, &contig_header)
                         .await?
                         .values()
@@ -177,27 +119,6 @@ impl Repository {
                         })?;
                 }
             }
-            Reference::BYOIndexedFasta(_) => {
-                if let Some(SequenceRepositoryEnum::IndexedFasta(fasta_sr)) =
-                    repository.sequence_service.as_mut()
-                {
-                    fasta_sr
-                        .get_all_contigs()
-                        .await?
-                        .into_iter()
-                        .for_each(|contig| {
-                            contig_header.update_or_add_contig(
-                                contig.name,
-                                contig.length,
-                                contig.aliases,
-                                ContigSource::Sequence,
-                            );
-                        });
-                } else {
-                    unreachable!()
-                }
-            }
-
             Reference::BYOTwoBit(path) => {
                 if let Some(SequenceRepositoryEnum::TwoBit(twobit_sr)) =
                     repository.sequence_service.as_mut()
@@ -207,7 +128,7 @@ impl Repository {
                     unreachable!()
                 }
             }
-            _ => {}
+            Reference::BYOIndexedFasta(_) | Reference::NoReference => {}
         }
 
         if let Some(sr) = repository.sequence_service.as_mut() {
@@ -227,11 +148,9 @@ impl Repository {
             started.elapsed().as_millis(),
         );
 
-        // PERF: async
         Ok((repository, contig_header))
     }
 
-    /// Opens a track file and appends its repository to the vector of its kind.
     pub async fn open_file(
         &mut self,
         file_path: &FilePath,
@@ -276,7 +195,6 @@ impl Repository {
         })
     }
 
-    /// Removes a track file's repository. Later repositories of the same kind shift down by one.
     pub fn remove(&mut self, index: RepositoryFileIndex) {
         match index {
             RepositoryFileIndex::Alignment(index) => {
@@ -294,8 +212,6 @@ impl Repository {
         }
     }
 
-    /// Merges the contigs that a track file names into a contig header, recording the name
-    /// the file uses for each.
     pub fn merge_contigs(
         &self,
         index: RepositoryFileIndex,
@@ -339,9 +255,6 @@ impl Repository {
     pub async fn close(&mut self) -> Result<(), Error> {
         if let Some(ts) = self.track_service.as_mut() {
             ts.close().await?;
-        }
-        if let Some(ss) = self.sequence_service.as_mut() {
-            ss.close().await?;
         }
         Ok(())
     }

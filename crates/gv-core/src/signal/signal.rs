@@ -1,6 +1,6 @@
 use crate::{
     error::Error,
-    intervals::{IntervalSchema, IntervalTable, Region},
+    intervals::{IntervalSchema, IntervalTable, Region, query_interval_frame},
     table_schema::{ColumnDoc, TableSchema},
 };
 use polars::prelude::*;
@@ -78,25 +78,7 @@ impl Default for SignalTable {
 
 impl IntervalTable for SignalTable {
     fn query(&self, contig_index: usize, start: u64, end: u64) -> Result<DataFrame, Error> {
-        if start == 0 {
-            return Err(Error::ValueError(
-                "Interval queries require a positive start.".into(),
-            ));
-        }
-        if start > end {
-            return Ok(SignalSchema::empty());
-        }
-        Ok(self
-            .data
-            .clone()
-            .lazy()
-            .filter(
-                col(SignalSchema::CONTIG_INDEX)
-                    .eq(lit(contig_index as u64))
-                    .and(col(SignalSchema::START).lt_eq(lit(end)))
-                    .and(col(SignalSchema::END).gt_eq(lit(start))),
-            )
-            .collect()?)
+        query_interval_frame(&self.data, contig_index, start, end)
     }
 }
 
@@ -106,6 +88,21 @@ impl SignalTable {
             && region.start() >= self.data_complete_left_bound
             && region.end() <= self.data_complete_right_bound
             && bases_per_row == self.bases_per_row
+    }
+
+    pub(super) fn from_frame(
+        data: DataFrame,
+        contig_index: usize,
+        loaded_bounds: (u64, u64),
+        bases_per_row: u64,
+    ) -> Self {
+        Self {
+            data,
+            contig_index,
+            data_complete_left_bound: loaded_bounds.0,
+            data_complete_right_bound: loaded_bounds.1,
+            bases_per_row,
+        }
     }
 }
 
@@ -162,23 +159,6 @@ impl SignalColumns {
             loaded_bounds,
             bases_per_row,
         ))
-    }
-}
-
-impl SignalTable {
-    pub(super) fn from_frame(
-        data: DataFrame,
-        contig_index: usize,
-        loaded_bounds: (u64, u64),
-        bases_per_row: u64,
-    ) -> Self {
-        Self {
-            data,
-            contig_index,
-            data_complete_left_bound: loaded_bounds.0,
-            data_complete_right_bound: loaded_bounds.1,
-            bases_per_row,
-        }
     }
 }
 

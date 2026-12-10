@@ -1,53 +1,41 @@
-//! Readers for plain BED, indexed BED, and bigBed files, on the local filesystem or in S3.
-
 use super::{
-    bed::{BedColumns, BedSchema, BedTable, is_data_line},
+    bed::{BedColumns, BedSchema, BedTable},
     edit::BedHistory,
 };
 use crate::{
     alignment::is_url,
     error::Error,
-    intervals::Region,
-    object_storage::{S3Object, index_contigs, read_tabix_or_csi_index},
+    intervals::{Region, is_ucsc_data_line},
+    object_storage::{
+        S3Object, index_contigs, read_local_tabix_or_csi_index, read_tabix_or_csi_index,
+    },
     settings::{FilePath, file_name},
 };
 use async_compat::Compat;
 use bigtools::{BigBedRead, utils::reopen::ReopenableFile};
 use futures::TryStreamExt;
-use noodles::{bgzf, csi, csi::BinningIndex, tabix};
+use noodles::{bgzf, csi, csi::BinningIndex};
 use opendal::{FuturesAsyncReader, Operator};
 use polars::prelude::*;
 use std::{
     collections::HashSet,
     fs::File,
     io::{BufRead, BufReader, Cursor},
-    path::Path,
 };
 
-/// A plain BED file, parsed whole when it opens. These are the BED tracks that can be edited.
 pub struct PlainBed {
-    /// The file path, or the name of a new track that has no file yet.
     pub path: String,
-    /// Contig names the file uses, in order of first use.
     pub(super) contigs: Vec<String>,
-    /// Every feature in the file, with each row's contig name in `CONTIG`. Rows get their
-    /// contig index on read, since the contig header doesn't exist when the file opens.
     pub(super) whole_file: DataFrame,
-    /// Comment, `track`, and `browser` lines, in file order. Writing puts them at the top.
     pub(super) header_lines: Vec<String>,
-    /// The most standard columns (three to six) any row has. Every written row has this many.
     pub(super) column_count: usize,
-    /// Whether the rows were grouped by contig and sorted by start when the file loaded. Writing
-    /// a sorted file keeps it sorted; other files keep their row order.
     pub(super) sorted_on_load: bool,
     pub history: BedHistory,
 }
 
 impl PlainBed {
-    /// The file's name for each row's contig.
     pub(super) const CONTIG: &'static str = "contig";
 
-    /// Parses the whole file and lists the contig names it uses.
     fn open(path: &str) -> Result<Self, Error> {
         let failed = |operation| {
             move |source| Error::FileOperationError {
@@ -57,7 +45,6 @@ impl PlainBed {
             }
         };
         let file = File::open(path).map_err(failed("open the BED"))?;
-        // Bgzipped files without an index are read whole.
         let lines: Box<dyn BufRead> = if path.to_lowercase().ends_with(".gz") {
             Box::new(BufReader::new(bgzf::io::Reader::new(file)))
         } else {
@@ -69,9 +56,6 @@ impl PlainBed {
         })
     }
 
-    /// Downloads the whole object and parses it. Bgzipped objects are decompressed.
-    ///
-    /// The track can be edited, and written to a local path.
     async fn open_remote(object: &S3Object, operator: &Operator) -> Result<Self, Error> {
         const READ: &str = "read the BED";
         let bytes = Cursor::new(object.read_all(operator, READ).await?);
@@ -92,14 +76,13 @@ impl PlainBed {
         let mut header_lines = Vec::new();
         for line in lines.lines() {
             let line = line?;
-            if !is_data_line(&line) {
+            if !is_ucsc_data_line(&line) {
                 if !line.trim_end().is_empty() {
                     header_lines.push(line);
                 }
                 continue;
             }
             row_contigs.push(line.split('\t').next().unwrap_or_default().to_owned());
-            // The real contig index is filled in on read.
             columns.push_line(&line, 0)?;
         }
         let column_count = columns.standard_columns.max(3);
@@ -135,7 +118,6 @@ impl PlainBed {
         })
     }
 
-    /// Creates a track with no features and no file, named `name`.
     fn empty(name: String) -> Result<Self, Error> {
         let mut whole_file = BedColumns::default().into_frame()?;
         whole_file.with_column(Column::new(Self::CONTIG.into(), Vec::<String>::new()))?;
@@ -145,7 +127,6 @@ impl PlainBed {
             whole_file,
             header_lines: Vec::new(),
             column_count: 3,
-            // New tracks are always written sorted.
             sorted_on_load: true,
             history: BedHistory::new(false),
         })
@@ -158,13 +139,10 @@ impl PlainBed {
             .collect()
     }
 
-    /// Copies the features, header lines, and column layout into a track with no file, named
-    /// `name`. The copy has a history of its own, and no saved revision until it is written.
     pub fn duplicate(&self, name: String) -> Self {
         Self {
             path: name,
             contigs: self.contigs.clone(),
-            // Clones share the column buffers, so copying is cheap.
             whole_file: self.whole_file.clone(),
             header_lines: self.header_lines.clone(),
             column_count: self.column_count,
@@ -173,7 +151,6 @@ impl PlainBed {
         }
     }
 
-    /// Returns the whole contig, filtered from the whole file.
     fn read_bed(&self, region: &Region, contig_name: Option<&str>) -> Result<BedTable, Error> {
         let contig_index = region.contig_index();
         let Some(name) = contig_name else {
@@ -190,11 +167,9 @@ impl PlainBed {
     }
 }
 
-/// A bgzipped BED file with a tabix or CSI index, read by region.
 pub struct IndexedBed {
     path: String,
     reader: csi::io::IndexedReader<bgzf::io::Reader<File>, Box<dyn BinningIndex>>,
-    /// Contig names in the index, which queries must use.
     contigs: Vec<String>,
 }
 
@@ -220,8 +195,6 @@ impl IndexedBed {
             .collect()
     }
 
-    /// Returns the region, or an empty table covering the whole contig when the file has no
-    /// features on it.
     fn read_bed(&mut self, region: &Region, contig_name: Option<&str>) -> Result<BedTable, Error> {
         let contig_index = region.contig_index();
         let mut columns = BedColumns::default();
@@ -235,9 +208,6 @@ impl IndexedBed {
     }
 }
 
-/// A bgzipped BED object in S3 with a tabix or CSI index, read by region.
-///
-/// Like a remote BAM, the index is read once, and each query reads through a new stream.
 pub struct RemoteIndexedBed {
     object: S3Object,
     operator: Operator,
@@ -245,7 +215,6 @@ pub struct RemoteIndexedBed {
         bgzf::r#async::io::Reader<Compat<FuturesAsyncReader>>,
         Box<dyn BinningIndex + Send + Sync>,
     >,
-    /// Contig names in the index, which queries must use.
     contigs: Vec<String>,
 }
 
@@ -274,8 +243,6 @@ impl RemoteIndexedBed {
             .collect()
     }
 
-    /// Returns the region, or an empty table covering the whole contig when the file has no
-    /// features on it.
     async fn read_bed(
         &mut self,
         region: &Region,
@@ -287,8 +254,6 @@ impl RemoteIndexedBed {
             return columns.into_table(contig_index, (1, u64::MAX));
         };
         let query_region = region.to_noodles_region(name)?;
-        // A new stream for each query, as remote BAM queries do, so that a query never resumes
-        // from where the last one stopped.
         *self.reader.get_mut() = bgzf::r#async::io::Reader::new(
             self.object.open_read(&self.operator, Self::QUERY).await?,
         );
@@ -301,10 +266,8 @@ impl RemoteIndexedBed {
     }
 }
 
-/// A bigBed file, read by region.
 pub struct BigBed {
     path: String,
-    // PERF: bigtools reads synchronously, like the other BED and VCF readers.
     reader: BigBedRead<ReopenableFile>,
 }
 
@@ -324,24 +287,16 @@ impl BigBed {
             .collect()
     }
 
-    /// Returns the region, or an empty table covering the whole contig when the file has no
-    /// features on it.
     fn read_bed(&mut self, region: &Region, contig_name: Option<&str>) -> Result<BedTable, Error> {
         let contig_index = region.contig_index();
         let mut columns = BedColumns::default();
         let Some(name) = contig_name else {
             return columns.into_table(contig_index, (1, u64::MAX));
         };
-        let end = u32::try_from(region.end()).unwrap_or(u32::MAX);
-        // bigBed coordinates are 0-based and half-open.
-        for entry in self
-            .reader
-            .get_interval(name, (region.start() - 1) as u32, end)?
-        {
+        let (start, end) = region.to_zero_based_u32_bounds();
+        for entry in self.reader.get_interval(name, start, end)? {
             let entry = entry?;
-            // The reader also returns features that only touch the window.
-            if u64::from(entry.start) < region.end() && u64::from(entry.end) >= region.start() {
-                // Rebuild the BED line, so bigBed features go through the same validation.
+            if region.overlaps_zero_based(entry.start, entry.end) {
                 let mut line = format!("{name}\t{}\t{}", entry.start, entry.end);
                 if !entry.rest.is_empty() {
                     line.push('\t');
@@ -354,21 +309,14 @@ impl BigBed {
     }
 }
 
-/// Reads features from one BED or bigBed file.
 pub enum BedRepositoryEnum {
     Bed(PlainBed),
     IndexedBed(IndexedBed),
     BigBed(BigBed),
-    // Boxed because the async reader's buffers are much larger than the other variants.
     RemoteIndexedBed(Box<RemoteIndexedBed>),
 }
 
 impl BedRepositoryEnum {
-    /// Opens a file or S3 object, choosing the reader from its extension and whether an index
-    /// exists.
-    ///
-    /// Bgzipped BED files use a `.tbi` or `.csi` index when one exists next to them, and are
-    /// otherwise read whole. Remote bigBed files are not supported yet.
     pub async fn new(path: &str) -> Result<Self, Error> {
         if is_url(path) {
             return Self::new_remote(path).await;
@@ -377,17 +325,10 @@ impl BedRepositoryEnum {
         if lower.ends_with(".bb") || lower.ends_with(".bigbed") {
             return Ok(Self::BigBed(BigBed::open(path)?));
         }
-        if lower.ends_with(".gz") {
-            let index: Option<Box<dyn BinningIndex>> = if let Some(tbi) = index_path(path, "tbi") {
-                Some(Box::new(tabix::fs::read(tbi)?))
-            } else if let Some(csi) = index_path(path, "csi") {
-                Some(Box::new(csi::fs::read(csi)?))
-            } else {
-                None
-            };
-            if let Some(index) = index {
-                return Ok(Self::IndexedBed(IndexedBed::open(path, index)?));
-            }
+        if lower.ends_with(".gz")
+            && let Some(index) = read_local_tabix_or_csi_index(path)?
+        {
+            return Ok(Self::IndexedBed(IndexedBed::open(path, index)?));
         }
         Ok(Self::Bed(PlainBed::open(path)?))
     }
@@ -412,7 +353,6 @@ impl BedRepositoryEnum {
         Ok(Self::Bed(PlainBed::open_remote(&object, &operator).await?))
     }
 
-    /// Creates the empty repository of a new track.
     pub fn untitled(file_path: &FilePath) -> Result<Self, Error> {
         Ok(Self::Bed(PlainBed::empty(file_path.to_string())?))
     }
@@ -426,7 +366,6 @@ impl BedRepositoryEnum {
         }
     }
 
-    /// The editable file, or an error naming the file for indexed and bigBed files.
     pub fn as_editable_mut(&mut self) -> Result<&mut PlainBed, Error> {
         match self {
             Self::Bed(file) => Ok(file),
@@ -438,7 +377,6 @@ impl BedRepositoryEnum {
         }
     }
 
-    /// Whether the track has edits that aren't written to its file. Read-only files never do.
     pub fn is_modified(&self) -> bool {
         match self {
             Self::Bed(file) => file.history.is_modified(),
@@ -446,12 +384,10 @@ impl BedRepositoryEnum {
         }
     }
 
-    /// Whether reads go through an index. Indexed files can be too large to read whole.
     pub fn is_indexed(&self) -> bool {
         !matches!(self, Self::Bed(_))
     }
 
-    /// Lists the contig names that reads can use, with their lengths when known.
     pub fn read_contigs(&self) -> Vec<(String, Option<u64>)> {
         match self {
             Self::Bed(file) => file.read_contigs(),
@@ -461,9 +397,6 @@ impl BedRepositoryEnum {
         }
     }
 
-    /// Reads the features overlapping a region. Plain files return the whole contig.
-    /// `contig_name` is the file's name for the region's contig, or `None` when the file
-    /// doesn't have it, which reads an empty table.
     pub async fn read_bed(
         &mut self,
         region: &Region,
@@ -478,7 +411,6 @@ impl BedRepositoryEnum {
     }
 }
 
-/// Whether the rows, in file order, are grouped by contig and sorted by start within each.
 fn is_sorted(frame: &DataFrame) -> Result<bool, Error> {
     let contigs = frame.column(PlainBed::CONTIG)?.str()?;
     let starts = frame.column(BedSchema::START)?.u64()?;
@@ -508,16 +440,11 @@ fn is_sorted(frame: &DataFrame) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// Returns the path of an index next to the data file, if one exists.
-fn index_path(path: &str, extension: &str) -> Option<String> {
-    let index_path = format!("{path}.{extension}");
-    Path::new(&index_path).exists().then_some(index_path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{bed::BedSchema, intervals::Focus, intervals::IntervalTable};
+    use noodles::tabix;
     use rstest::rstest;
     use std::io::Write as _;
     use tempfile::TempDir;
@@ -538,7 +465,6 @@ mod tests {
         }
     }
 
-    /// Plain and indexed BED files return the same features for a region and cover it.
     #[rstest]
     #[case::plain(false)]
     #[case::indexed(true)]
@@ -584,7 +510,6 @@ mod tests {
         assert_eq!(column(BedSchema::END), [88_010, 88_013, 88_200]);
     }
 
-    /// bigBed features convert to 1-based coordinates and keep their names and strands.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn reads_bigbed_by_region() {
         let mut repository = BedRepositoryEnum::new(BIGBED).await.unwrap();

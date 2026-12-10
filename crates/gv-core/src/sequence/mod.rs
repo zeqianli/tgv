@@ -86,24 +86,20 @@ impl SequenceRepositoryEnum {
             (_, Reference::BYOIndexedFasta(path)) => Ok(Some(Self::IndexedFasta(
                 IndexedFastaSequenceRepository::new(path.clone())?,
             ))),
-            (_, Reference::BYOTwoBit(_)) => Ok(Some(Self::TwoBit(TwoBitSequenceRepository::new(
-                &settings.reference,
-            )))),
+            (_, Reference::BYOTwoBit(_)) => {
+                Ok(Some(Self::TwoBit(TwoBitSequenceRepository::default())))
+            }
 
             (BackendType::Ucsc, _) => Ok(Some(Self::UCSCApi(UCSCApiSequenceRepository::new(
                 &settings.reference,
                 &settings.ucsc_host,
             )?))),
-            (BackendType::Local, _) => Ok(Some(Self::TwoBit(TwoBitSequenceRepository::new(
-                &settings.reference,
-            )))), // add paths later
+            (BackendType::Local, _) => Ok(Some(Self::TwoBit(TwoBitSequenceRepository::default()))), // add paths later
             (BackendType::Default, _) => {
                 // If the local cache is available, use the local cache.
                 // Otherwise, use the UCSC DB / API.
                 if Path::new(&settings.reference.cache_dir(&settings.cache_dir)).exists() {
-                    Ok(Some(Self::TwoBit(TwoBitSequenceRepository::new(
-                        &settings.reference,
-                    ))))
+                    Ok(Some(Self::TwoBit(TwoBitSequenceRepository::default())))
                 } else {
                     Ok(Some(Self::UCSCApi(UCSCApiSequenceRepository::new(
                         &settings.reference,
@@ -113,9 +109,7 @@ impl SequenceRepositoryEnum {
             }
         }
     }
-}
 
-impl SequenceRepositoryEnum {
     pub async fn query_sequence(
         &mut self,
         region: &Region,
@@ -125,14 +119,6 @@ impl SequenceRepositoryEnum {
             Self::UCSCApi(repo) => repo.query_sequence(region, contig_header).await,
             Self::TwoBit(repo) => repo.query_sequence(region, contig_header).await,
             Self::IndexedFasta(repo) => repo.query_sequence(region, contig_header).await,
-        }
-    }
-
-    pub async fn close(&mut self) -> Result<(), Error> {
-        match self {
-            Self::UCSCApi(repo) => repo.close().await,
-            Self::TwoBit(repo) => repo.close().await,
-            Self::IndexedFasta(repo) => repo.close().await,
         }
     }
 

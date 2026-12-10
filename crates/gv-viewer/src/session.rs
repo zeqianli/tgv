@@ -1,5 +1,3 @@
-//! Session file support: read and write `~/.tgv/sessions/*.toml`.
-
 use crate::message::NavigationAction;
 use crate::{
     colors::DARK_THEME, message::Action, settings::Settings, viewer::Viewer, viewport::Scale,
@@ -8,7 +6,10 @@ use gv_core::{
     alignment::is_url,
     message::Movement,
     prelude::*,
-    settings::{AlignmentPath, BackendType, BamSource, CramReference, SIGNAL_EXTENSIONS},
+    settings::{
+        AlignmentPath, BED_EXTENSIONS, BackendType, BamSource, CramReference, SIGNAL_EXTENSIONS,
+        VARIANT_EXTENSIONS,
+    },
     tracks::UcscHost,
 };
 use serde::{Deserialize, Serialize};
@@ -21,33 +22,23 @@ const CURRENT_VERSION: u32 = 2;
 pub struct SessionFile {
     pub version: u32,
     pub locus: String,
-    /// A [`Reference`] in its displayed form, parsed when the session becomes settings.
     pub genome: String,
-    /// `"us"`, `"eu"`, or `"auto"`. Resolved to a concrete host on load.
     pub ucsc_host: UcscHost,
-    /// Bases per screen unit: a terminal column, or a pixel. The terminal UI rounds it to a
-    /// whole number of bases.
     pub zoom: f64,
     #[serde(default)]
     pub tracks: Vec<TrackEntry>,
 }
 
-/// One entry in the `[[tracks]]` array.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TrackEntry {
     pub path: String,
-    /// Index file. Inferred from `path` when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub index: Option<String>,
-    /// CRAM only: FASTA reference used for decoding (separate from the viewer reference).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
-    /// CRAM only: `.fai` index for the decoding FASTA. Inferred as `reference + ".fai"` when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_index: Option<String>,
 }
-
-// ─── AlignmentPath → TrackEntry ─────────────────────────────────────────────
 
 impl TryFrom<&AlignmentPath> for TrackEntry {
     type Error = crate::Error;
@@ -82,13 +73,7 @@ impl TryFrom<&AlignmentPath> for TrackEntry {
     }
 }
 
-// ─── I/O ────────────────────────────────────────────────────────────────────
-
 impl SessionFile {
-    /// Resolve a session name or path.
-    ///
-    /// - Starts with `~`, contains `/`, or ends with `.toml` → treated as a path, and `~` is expanded.
-    /// - Otherwise → `~/.tgv/sessions/<name>.toml`.
     pub fn resolve_path(name: &str) -> PathBuf {
         let raw = if name.starts_with('~') || name.contains('/') || name.ends_with(".toml") {
             name.to_string()
@@ -98,12 +83,10 @@ impl SessionFile {
         PathBuf::from(shellexpand::tilde(&raw).as_ref())
     }
 
-    /// Read and parse a session file from `path`.
     pub fn from_path(path: &Path) -> Result<Self, crate::Error> {
         Self::parse(&std::fs::read_to_string(path)?)
     }
 
-    /// Parse a session file from a TOML string.
     pub fn parse(content: &str) -> Result<Self, crate::Error> {
         let session: Self = toml::from_str(content).map_err(crate::Error::ParseSession)?;
         if !(MIN_SUPPORTED_VERSION..=CURRENT_VERSION).contains(&session.version) {
@@ -116,7 +99,6 @@ impl SessionFile {
         Ok(session)
     }
 
-    /// Serialize `self` to TOML and write it to `path`, creating parent directories as needed.
     pub fn write_to_path(&self, path: &Path) -> Result<(), crate::Error> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -127,9 +109,6 @@ impl SessionFile {
     }
 }
 
-// ─── Locus string parsing ────────────────────────────────────────────────────
-
-/// Parse a locus string (`"chr1:100"` or a gene name) into initial movement messages.
 pub fn parse_locus(locus: &str) -> Result<Vec<Action>, crate::Error> {
     let parts: Vec<&str> = locus.split(':').collect();
     match parts.len() {
@@ -148,8 +127,6 @@ pub fn parse_locus(locus: &str) -> Result<Vec<Action>, crate::Error> {
     }
 }
 
-// ─── SessionFile → Settings ──────────────────────────────────────────────────
-
 impl TryFrom<SessionFile> for Settings {
     type Error = crate::Error;
 
@@ -160,6 +137,8 @@ impl TryFrom<SessionFile> for Settings {
 
         for track in session.tracks {
             let lower = track.path.to_lowercase();
+            let has_extension =
+                |extensions: &[&str]| extensions.iter().any(|ext| lower.ends_with(ext));
             if lower.ends_with(".bam") {
                 let index = track.index.unwrap_or_else(|| format!("{}.bai", track.path));
                 file_paths.push(FilePath::AlignmentPath(AlignmentPath::Bam {
@@ -189,14 +168,11 @@ impl TryFrom<SessionFile> for Settings {
                     crai,
                     reference,
                 }));
-            } else if lower.ends_with(".vcf") || lower.ends_with(".vcf.gz") {
+            } else if has_extension(&VARIANT_EXTENSIONS) {
                 file_paths.push(FilePath::VariantPath(track.path));
-            } else if lower.ends_with(".bed") || lower.ends_with(".bed.gz") {
+            } else if has_extension(&BED_EXTENSIONS) {
                 file_paths.push(FilePath::BedPath(track.path));
-            } else if SIGNAL_EXTENSIONS
-                .iter()
-                .any(|extension| lower.ends_with(extension))
-            {
+            } else if has_extension(&SIGNAL_EXTENSIONS) {
                 file_paths.push(FilePath::SignalPath(track.path));
             }
         }
@@ -227,12 +203,6 @@ impl TryFrom<SessionFile> for Settings {
     }
 }
 
-// ─── Viewer → SessionFile ────────────────────────────────────────────────────
-
-/// Snapshot the current [`Viewer`] state into a [`SessionFile`].
-///
-/// The locus is taken from `viewer.viewport.focus` (the live viewport position),
-/// not from `viewer.settings.initial_actions`.
 impl<Z: Scale> TryFrom<&Viewer<Z>> for SessionFile {
     type Error = crate::Error;
 
@@ -244,8 +214,6 @@ impl<Z: Scale> TryFrom<&Viewer<Z>> for SessionFile {
 
         let mut tracks = Vec::new();
 
-        // The display order includes files opened since startup and leaves out removed ones.
-        // Untitled tracks have no file to point to, so they are left out.
         for &id in &app.track_order {
             match &app.dataset.tracks.get(id).file_path {
                 FilePath::AlignmentPath(alignment_path) => {

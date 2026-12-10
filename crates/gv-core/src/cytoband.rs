@@ -2,7 +2,7 @@
 
 use crate::{
     error::Error,
-    intervals::{IntervalSchema, IntervalTable},
+    intervals::{IntervalSchema, IntervalTable, query_interval_frame},
     table_schema::TableSchema,
 };
 use polars::prelude::*;
@@ -103,25 +103,7 @@ impl Default for CytobandTable {
 
 impl IntervalTable for CytobandTable {
     fn query(&self, contig_index: usize, start: u64, end: u64) -> Result<DataFrame, Error> {
-        if start == 0 {
-            return Err(Error::ValueError(
-                "Interval queries require a positive start.".into(),
-            ));
-        }
-        if start > end {
-            return Ok(CytobandSchema::empty());
-        }
-        Ok(self
-            .data
-            .clone()
-            .lazy()
-            .filter(
-                col(CytobandSchema::CONTIG_INDEX)
-                    .eq(lit(contig_index as u64))
-                    .and(col(CytobandSchema::START).lt_eq(lit(end)))
-                    .and(col(CytobandSchema::END).gt_eq(lit(start))),
-            )
-            .collect()?)
+        query_interval_frame(&self.data, contig_index, start, end)
     }
 }
 

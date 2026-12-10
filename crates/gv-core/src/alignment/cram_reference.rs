@@ -1,5 +1,7 @@
 use crate::{
-    contig_header::ContigHeader, error::Error, sequence::SequenceRepositoryEnum,
+    contig_header::ContigHeader,
+    error::Error,
+    sequence::{SequenceRepositoryEnum, TwoBitSequenceRepository},
     settings::CramReference,
 };
 use noodles::core::Region;
@@ -11,7 +13,6 @@ use noodles::fasta::{
 };
 use noodles::sam::Header;
 use std::{collections::HashMap, fs::File, io, path::Path};
-use twobit::TwoBitFile;
 
 const CHECKSUM_MISMATCH: &str = "reference sequence checksum mismatch";
 
@@ -31,10 +32,7 @@ pub enum CramReferenceGap {
 
 enum Source {
     Fasta(IndexedReader<FastaBufReader<File>>),
-    TwoBit {
-        files: Vec<TwoBitFile<io::BufReader<File>>>,
-        contig_files: HashMap<String, usize>,
-    },
+    TwoBit(TwoBitSequenceRepository),
     Unavailable(CramReferenceGap),
 }
 
@@ -77,21 +75,7 @@ impl CramReferenceAdapter {
                         open_fasta(&repository.path, &format!("{}.fai", repository.path))?
                     }
                     Some(SequenceRepositoryEnum::TwoBit(repository)) => {
-                        let mut files = Vec::with_capacity(repository.paths.len());
-                        let mut contig_files = HashMap::new();
-                        for path in &repository.paths {
-                            let file = TwoBitFile::open(path).map_err(|error| {
-                                Error::IOError(format!("Failed to open 2bit file {path}: {error}"))
-                            })?;
-                            for name in file.chrom_names() {
-                                contig_files.insert(name, files.len());
-                            }
-                            files.push(file);
-                        }
-                        Source::TwoBit {
-                            files,
-                            contig_files,
-                        }
+                        Source::TwoBit(repository.reopen()?)
                     }
                     Some(SequenceRepositoryEnum::UCSCApi(_)) => Source::Unavailable(
                         CramReferenceGap::NotDownloaded(contig_header.reference.to_string()),
@@ -137,16 +121,9 @@ impl CramReferenceAdapter {
                     .as_ref()
                     .to_vec()
             }
-            Source::TwoBit {
-                files,
-                contig_files,
-            } => {
-                let file = contig_files.get(&name).ok_or_else(missing)?;
-                files[*file]
-                    .read_sequence(&name, ..)
-                    .map_err(io::Error::other)?
-                    .into_bytes()
-            }
+            Source::TwoBit(repository) => repository
+                .read_contig_sequence(&name)
+                .ok_or_else(missing)??,
             Source::Unavailable(gap) => {
                 return Err(io::Error::new(io::ErrorKind::NotFound, gap.clone()));
             }

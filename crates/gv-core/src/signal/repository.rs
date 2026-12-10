@@ -1,13 +1,17 @@
 use super::signal::{SignalBuilder, SignalColumns, SignalSchema, SignalTable};
-use crate::{alignment::is_url, error::Error, intervals::Region, object_storage::index_contigs};
+use crate::{
+    alignment::is_url,
+    error::Error,
+    intervals::{Region, is_ucsc_data_line},
+    object_storage::{index_contigs, read_local_tabix_or_csi_index},
+};
 use bigtools::{BigWigRead, utils::reopen::ReopenableFile};
-use noodles::{bgzf, csi, csi::BinningIndex, tabix};
+use noodles::{bgzf, csi, csi::BinningIndex};
 use polars::prelude::*;
 use std::{
     collections::HashMap,
     fs::File,
     io::{BufRead, BufReader},
-    path::Path,
 };
 
 const BEDGRAPH_BIN_BASE: u64 = 4;
@@ -21,15 +25,10 @@ fn bedgraph_bases_per_row(bases_per_column: u64) -> u64 {
 }
 
 fn parse_bedgraph_line(line: &str) -> Result<Option<(&str, u64, u64, f64)>, &'static str> {
-    let line = line.trim_end();
-    if line.is_empty()
-        || line.starts_with('#')
-        || line.starts_with("track")
-        || line.starts_with("browser")
-    {
+    if !is_ucsc_data_line(line) {
         return Ok(None);
     }
-    let mut fields = line.split_whitespace();
+    let mut fields = line.trim_end().split_whitespace();
     let (Some(contig), Some(start), Some(end), Some(value), None) = (
         fields.next(),
         fields.next(),
@@ -42,6 +41,9 @@ fn parse_bedgraph_line(line: &str) -> Result<Option<(&str, u64, u64, f64)>, &'st
     let start: u64 = start.parse().map_err(|_| "the start isn't an integer")?;
     let end: u64 = end.parse().map_err(|_| "the end isn't an integer")?;
     let value: f64 = value.parse().map_err(|_| "the value isn't a number")?;
+    if !value.is_finite() {
+        return Err("the value isn't finite");
+    }
     if start >= end {
         return Err("the start isn't before the end");
     }
@@ -106,21 +108,19 @@ impl PlainBedGraph {
         &self,
         region: &Region,
         contig_name: &str,
-        bases_per_column: u64,
+        bases_per_row: u64,
     ) -> Result<SignalTable, Error> {
         let contig_index = region.contig_index();
-        let mut builder = SignalBuilder::new(bedgraph_bases_per_row(bases_per_column));
+        let mut builder = SignalBuilder::new(bases_per_row);
         let Some(frame) = self.frames.get(contig_name) else {
             return builder.into_table(contig_index, (1, u64::MAX));
         };
         if let SignalBuilder::Raw(_) = builder {
-            let data = frame
-                .clone()
-                .lazy()
-                .with_columns([lit(contig_index as u64)
-                    .cast(DataType::UInt64)
-                    .alias(SignalSchema::CONTIG_INDEX)])
-                .collect()?;
+            let mut data = frame.clone();
+            data.with_column(Column::new(
+                SignalSchema::CONTIG_INDEX.into(),
+                vec![contig_index as u64; data.height()],
+            ))?;
             return Ok(SignalTable::from_frame(
                 data,
                 contig_index,
@@ -167,14 +167,31 @@ impl IndexedBedGraph {
         &mut self,
         region: &Region,
         contig_name: &str,
-        bases_per_column: u64,
+        bases_per_row: u64,
     ) -> Result<SignalTable, Error> {
         let contig_index = region.contig_index();
-        let mut builder = SignalBuilder::new(bedgraph_bases_per_row(bases_per_column));
+        let mut builder = SignalBuilder::new(bases_per_row);
         if !self.contigs.iter().any(|contig| contig == contig_name) {
             return builder.into_table(contig_index, (1, u64::MAX));
         }
-        for record in self.reader.query(&region.to_noodles_region(contig_name)?)? {
+        let (query_start, query_end) = if bases_per_row <= 1 {
+            (region.start(), region.end())
+        } else {
+            let first_bin = (region.start() - 1) / bases_per_row;
+            let last_bin = (region.end() - 1) / bases_per_row;
+            let aligned_start = first_bin * bases_per_row + 1;
+            let aligned_end = last_bin
+                .saturating_add(1)
+                .saturating_mul(bases_per_row)
+                .min(usize::MAX as u64);
+            (aligned_start, aligned_end)
+        };
+        let noodles_region = noodles::core::Region::new(
+            contig_name,
+            noodles::core::Position::try_from(query_start as usize)?
+                ..=noodles::core::Position::try_from(query_end as usize)?,
+        );
+        for record in self.reader.query(&noodles_region)? {
             let record = record.map_err(|source| Error::FileOperationError {
                 operation: "query the bedGraph",
                 path: self.path.clone().into(),
@@ -188,10 +205,18 @@ impl IndexedBedGraph {
                     reason,
                 })?
             {
-                builder.push(start, end, value);
+                if bases_per_row <= 1 {
+                    builder.push(start, end, value);
+                } else {
+                    let clipped_start = start.max(query_start);
+                    let clipped_end = end.min(query_end);
+                    if clipped_start <= clipped_end {
+                        builder.push(clipped_start, clipped_end, value);
+                    }
+                }
             }
         }
-        builder.into_table(contig_index, (region.start(), region.end()))
+        builder.into_table(contig_index, (query_start, query_end))
     }
 }
 
@@ -236,10 +261,9 @@ impl BigWig {
         &mut self,
         region: &Region,
         contig_name: &str,
-        bases_per_column: u64,
+        bases_per_row: u64,
     ) -> Result<SignalTable, Error> {
         let contig_index = region.contig_index();
-        let bases_per_row = self.bases_per_row(bases_per_column);
         let mut columns = SignalColumns::default();
         if !self
             .reader
@@ -249,11 +273,7 @@ impl BigWig {
         {
             return columns.into_table(contig_index, (1, u64::MAX), bases_per_row);
         }
-        let start = u32::try_from(region.start() - 1).unwrap_or(u32::MAX);
-        let end = u32::try_from(region.end()).unwrap_or(u32::MAX);
-        let overlaps = |entry_start: u32, entry_end: u32| {
-            u64::from(entry_start) < region.end() && u64::from(entry_end) >= region.start()
-        };
+        let (start, end) = region.to_zero_based_u32_bounds();
         let read_error = |source| Error::BigWigRead {
             path: self.path.clone(),
             source,
@@ -265,7 +285,7 @@ impl BigWig {
                 .map_err(read_error)?
             {
                 let value = value.map_err(read_error)?;
-                if overlaps(value.start, value.end) {
+                if region.overlaps_zero_based(value.start, value.end) {
                     columns.push_value(
                         u64::from(value.start) + 1,
                         u64::from(value.end),
@@ -285,7 +305,8 @@ impl BigWig {
             for record in records {
                 let record = record.map_err(read_error)?;
                 let summary = record.summary;
-                if summary.bases_covered > 0 && overlaps(record.start, record.end) {
+                if summary.bases_covered > 0 && region.overlaps_zero_based(record.start, record.end)
+                {
                     columns.push_summary(
                         u64::from(record.start) + 1,
                         u64::from(record.end),
@@ -322,21 +343,10 @@ impl SignalRepositoryEnum {
         if lower.ends_with(".bw") || lower.ends_with(".bigwig") {
             return Ok(Self::BigWig(BigWig::open(path)?));
         }
-        if lower.ends_with(".gz") {
-            let index_path = |extension| {
-                let index = format!("{path}.{extension}");
-                Path::new(&index).exists().then_some(index)
-            };
-            let index: Option<Box<dyn BinningIndex>> = if let Some(tbi) = index_path("tbi") {
-                Some(Box::new(tabix::fs::read(tbi)?))
-            } else if let Some(csi) = index_path("csi") {
-                Some(Box::new(csi::fs::read(csi)?))
-            } else {
-                None
-            };
-            if let Some(index) = index {
-                return Ok(Self::IndexedBedGraph(IndexedBedGraph::open(path, index)?));
-            }
+        if lower.ends_with(".gz")
+            && let Some(index) = read_local_tabix_or_csi_index(path)?
+        {
+            return Ok(Self::IndexedBedGraph(IndexedBedGraph::open(path, index)?));
         }
         Ok(Self::PlainBedGraph(PlainBedGraph::open(path)?))
     }
@@ -385,17 +395,18 @@ impl SignalRepositoryEnum {
         contig_name: Option<&str>,
         bases_per_column: u64,
     ) -> Result<SignalTable, Error> {
+        let bases_per_row = self.bases_per_row(bases_per_column);
         let Some(name) = contig_name else {
             return SignalColumns::default().into_table(
                 region.contig_index(),
                 (1, u64::MAX),
-                self.bases_per_row(bases_per_column),
+                bases_per_row,
             );
         };
         match self {
-            Self::BigWig(file) => file.read_signal(region, name, bases_per_column),
-            Self::PlainBedGraph(file) => file.read_signal(region, name, bases_per_column),
-            Self::IndexedBedGraph(file) => file.read_signal(region, name, bases_per_column),
+            Self::BigWig(file) => file.read_signal(region, name, bases_per_row),
+            Self::PlainBedGraph(file) => file.read_signal(region, name, bases_per_row),
+            Self::IndexedBedGraph(file) => file.read_signal(region, name, bases_per_row),
         }
     }
 }

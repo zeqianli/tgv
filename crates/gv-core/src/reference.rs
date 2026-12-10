@@ -1,4 +1,4 @@
-use crate::error::Error;
+use crate::{error::Error, settings::FASTA_EXTENSIONS};
 use std::path::Path;
 // Added: Embed the CSV content as static bytes
 const DEFAULT_DB_CSV: &[u8] = include_bytes!("resources/defaultDb.csv");
@@ -92,13 +92,8 @@ impl std::str::FromStr for Reference {
         }
 
         // Reference fasta
-        if s.ends_with(".fa")
-            || s.ends_with(".fasta")
-            || s.ends_with(".fa.gz")
-            || s.ends_with(".fasta.gz")
-            || s.ends_with(".fna")
-            || s.ends_with(".fna.gz")
-        {
+        let lower = s.to_lowercase();
+        if FASTA_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)) {
             let s = absolute_path(s)?;
             if !std::path::Path::new(&s).exists() {
                 return Err(Error::IOError(format!(
@@ -117,7 +112,7 @@ impl std::str::FromStr for Reference {
         }
 
         // 2bit
-        if s.ends_with(".2bit") {
+        if lower.ends_with(".2bit") {
             let s = absolute_path(s)?;
             if !std::path::Path::new(&s).exists() {
                 return Err(Error::IOError(format!(
