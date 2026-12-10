@@ -1293,7 +1293,7 @@ impl<Z: Scale> Viewer<Z> {
                 let source = match self.focused {
                     FocusTarget::Reference => reference,
                     FocusTarget::Track(id) => match self.dataset.tracks.get(id).repository_index {
-                        RepositoryFileIndex::Alignment(_) | RepositoryFileIndex::Signal(_) => {
+                        RepositoryFileIndex::Alignment(_) | RepositoryFileIndex::Wig(_) => {
                             reference
                         }
                         // Uppercase motions do the same as lowercase ones on BED and variant
@@ -1647,7 +1647,7 @@ impl<Z: Scale> Viewer<Z> {
                 RepositoryFileIndex::Alignment(_) => AreaType::Alignment(id),
                 RepositoryFileIndex::Variant(_) => AreaType::Variant(id),
                 RepositoryFileIndex::Bed(_) => AreaType::Bed(id),
-                RepositoryFileIndex::Signal(_) => return Ok(Vec::new()),
+                RepositoryFileIndex::Wig(_) => return Ok(Vec::new()),
             },
         };
         Ok(vec![RenderEvent::Area(area), RenderEvent::Sidebar])

@@ -39,7 +39,7 @@ pub fn depth(
                 region.end(),
             )?,
             RepositoryFileIndex::Bed(index) => state.bed_intervals[index].depth()?,
-            RepositoryFileIndex::Signal(_) => 0,
+            RepositoryFileIndex::Wig(_) => 0,
         },
     })
 }

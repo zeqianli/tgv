@@ -64,7 +64,7 @@ pub enum FilePath {
     AlignmentPath(AlignmentPath),
     VariantPath(String),
     BedPath(String),
-    SignalPath(String),
+    WigPath(String),
     /// A BED track created in the viewer, which has no file until it is first written. The
     /// number makes its name, such as `untitled-1`.
     UntitledBed(u32),
@@ -78,7 +78,7 @@ impl FilePath {
             | Self::AlignmentPath(AlignmentPath::Cram { path, .. })
             | Self::VariantPath(path)
             | Self::BedPath(path)
-            | Self::SignalPath(path) => Some(path),
+            | Self::WigPath(path) => Some(path),
             Self::UntitledBed(_) => None,
         }
     }
@@ -161,9 +161,9 @@ pub const VARIANT_EXTENSIONS: [&str; 4] = [".vcf", ".vcf.gz", ".vcf.bgz", ".bcf"
 /// are read by region.
 pub const BED_EXTENSIONS: [&str; 4] = [".bed", ".bed.gz", ".bb", ".bigbed"];
 
-/// Signal file extensions. bigWig files, and bgzipped bedGraph files with a `.tbi` or `.csi`
+/// Wig file extensions. bigWig files, and bgzipped bedGraph files with a `.tbi` or `.csi`
 /// index, are read by region.
-pub const SIGNAL_EXTENSIONS: [&str; 8] = [
+pub const WIG_EXTENSIONS: [&str; 8] = [
     ".bw",
     ".bigwig",
     ".bedgraph",
@@ -215,15 +215,15 @@ pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Erro
                 Ok(FilePath::VariantPath(file.clone()))
             } else if has_extension(&BED_EXTENSIONS) {
                 Ok(FilePath::BedPath(file.clone()))
-            } else if has_extension(&SIGNAL_EXTENSIONS) {
-                Ok(FilePath::SignalPath(file.clone()))
+            } else if has_extension(&WIG_EXTENSIONS) {
+                Ok(FilePath::WigPath(file.clone()))
             } else {
                 Err(Error::CliError(format!(
                     "Unrecognized file format: {}. Supported track formats: .bam, .cram, {}, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
                     file,
                     VARIANT_EXTENSIONS.join(", "),
                     BED_EXTENSIONS.join(", "),
-                    SIGNAL_EXTENSIONS.join(", "),
+                    WIG_EXTENSIONS.join(", "),
                 )))
             }
         })

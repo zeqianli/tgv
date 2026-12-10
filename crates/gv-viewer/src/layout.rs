@@ -130,7 +130,7 @@ impl AreaType {
                 }
                 RepositoryFileIndex::Variant(_) => areas.push(AreaType::Variant(id)),
                 RepositoryFileIndex::Bed(_) => areas.push(AreaType::Bed(id)),
-                RepositoryFileIndex::Signal(_) => {}
+                RepositoryFileIndex::Wig(_) => {}
             }
             areas.push(AreaType::Divider(FocusTarget::Track(id)));
         }

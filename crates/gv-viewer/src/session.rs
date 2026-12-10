@@ -7,8 +7,8 @@ use gv_core::{
     message::Movement,
     prelude::*,
     settings::{
-        AlignmentPath, BED_EXTENSIONS, BackendType, BamSource, CramReference, SIGNAL_EXTENSIONS,
-        VARIANT_EXTENSIONS, expand_tilde,
+        AlignmentPath, BED_EXTENSIONS, BackendType, BamSource, CramReference, VARIANT_EXTENSIONS,
+        WIG_EXTENSIONS, expand_tilde,
     },
     tracks::UcscHost,
 };
@@ -172,8 +172,8 @@ impl TryFrom<SessionFile> for Settings {
                 file_paths.push(FilePath::VariantPath(track.path));
             } else if has_extension(&BED_EXTENSIONS) {
                 file_paths.push(FilePath::BedPath(track.path));
-            } else if has_extension(&SIGNAL_EXTENSIONS) {
-                file_paths.push(FilePath::SignalPath(track.path));
+            } else if has_extension(&WIG_EXTENSIONS) {
+                file_paths.push(FilePath::WigPath(track.path));
             }
         }
 
@@ -219,9 +219,7 @@ impl<Z: Scale> TryFrom<&Viewer<Z>> for SessionFile {
                 FilePath::AlignmentPath(alignment_path) => {
                     tracks.push(TrackEntry::try_from(alignment_path)?);
                 }
-                FilePath::VariantPath(path)
-                | FilePath::BedPath(path)
-                | FilePath::SignalPath(path) => {
+                FilePath::VariantPath(path) | FilePath::BedPath(path) | FilePath::WigPath(path) => {
                     tracks.push(TrackEntry {
                         path: path.clone(),
                         index: None,

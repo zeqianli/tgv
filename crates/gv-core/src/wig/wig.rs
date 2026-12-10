@@ -7,7 +7,7 @@ use polars::prelude::*;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
-pub struct SignalTable {
+pub struct WigTable {
     pub data: DataFrame,
     pub contig_index: usize,
     data_complete_left_bound: u64,
@@ -15,9 +15,9 @@ pub struct SignalTable {
     pub bases_per_row: u64,
 }
 
-pub struct SignalSchema;
+pub struct WigSchema;
 
-impl SignalSchema {
+impl WigSchema {
     pub const CONTIG_INDEX: &'static str = IntervalSchema::CONTIG_INDEX;
     pub const START: &'static str = IntervalSchema::START;
     pub const END: &'static str = IntervalSchema::END;
@@ -26,7 +26,7 @@ impl SignalSchema {
     pub const MAX: &'static str = "max";
 }
 
-impl TableSchema for SignalSchema {
+impl TableSchema for WigSchema {
     fn schema() -> SchemaRef {
         let mut schema = Schema::with_capacity(6);
         schema.insert(Self::CONTIG_INDEX.into(), DataType::UInt64);
@@ -64,10 +64,10 @@ impl TableSchema for SignalSchema {
     }
 }
 
-impl Default for SignalTable {
+impl Default for WigTable {
     fn default() -> Self {
         Self {
-            data: SignalSchema::empty(),
+            data: WigSchema::empty(),
             contig_index: 0,
             data_complete_left_bound: u64::MAX,
             data_complete_right_bound: 0,
@@ -76,13 +76,13 @@ impl Default for SignalTable {
     }
 }
 
-impl IntervalTable for SignalTable {
+impl IntervalTable for WigTable {
     fn query(&self, contig_index: usize, start: u64, end: u64) -> Result<DataFrame, Error> {
         query_interval_frame(&self.data, contig_index, start, end)
     }
 }
 
-impl SignalTable {
+impl WigTable {
     pub fn has_complete_data(&self, region: &Region, bases_per_row: u64) -> bool {
         region.contig_index() == self.contig_index
             && region.start() >= self.data_complete_left_bound
@@ -107,7 +107,7 @@ impl SignalTable {
 }
 
 #[derive(Default)]
-pub(super) struct SignalColumns {
+pub(super) struct WigColumns {
     pub starts: Vec<u64>,
     pub ends: Vec<u64>,
     pub means: Vec<f64>,
@@ -115,7 +115,7 @@ pub(super) struct SignalColumns {
     pub maxes: Vec<f64>,
 }
 
-impl SignalColumns {
+impl WigColumns {
     pub fn push_value(&mut self, start: u64, end: u64, value: f64) {
         self.push_summary(start, end, value, value, value);
     }
@@ -134,17 +134,17 @@ impl SignalColumns {
             height,
             vec![
                 Column::new(
-                    SignalSchema::CONTIG_INDEX.into(),
+                    WigSchema::CONTIG_INDEX.into(),
                     vec![contig_index as u64; height],
                 ),
-                Column::new(SignalSchema::START.into(), self.starts),
-                Column::new(SignalSchema::END.into(), self.ends),
-                Column::new(SignalSchema::MEAN.into(), self.means),
-                Column::new(SignalSchema::MIN.into(), self.mins),
-                Column::new(SignalSchema::MAX.into(), self.maxes),
+                Column::new(WigSchema::START.into(), self.starts),
+                Column::new(WigSchema::END.into(), self.ends),
+                Column::new(WigSchema::MEAN.into(), self.means),
+                Column::new(WigSchema::MIN.into(), self.mins),
+                Column::new(WigSchema::MAX.into(), self.maxes),
             ],
         )?
-        .sort([SignalSchema::START], SortMultipleOptions::default())?)
+        .sort([WigSchema::START], SortMultipleOptions::default())?)
     }
 
     pub fn into_table(
@@ -152,8 +152,8 @@ impl SignalColumns {
         contig_index: usize,
         loaded_bounds: (u64, u64),
         bases_per_row: u64,
-    ) -> Result<SignalTable, Error> {
-        Ok(SignalTable::from_frame(
+    ) -> Result<WigTable, Error> {
+        Ok(WigTable::from_frame(
             self.into_frame(contig_index)?,
             contig_index,
             loaded_bounds,
@@ -169,18 +169,18 @@ pub(super) struct Bin {
     max: f64,
 }
 
-pub(super) enum SignalBuilder {
-    Raw(SignalColumns),
+pub(super) enum WigBuilder {
+    Raw(WigColumns),
     Binned {
         bases_per_row: u64,
         bins: BTreeMap<u64, Bin>,
     },
 }
 
-impl SignalBuilder {
+impl WigBuilder {
     pub fn new(bases_per_row: u64) -> Self {
         if bases_per_row <= 1 {
-            Self::Raw(SignalColumns::default())
+            Self::Raw(WigColumns::default())
         } else {
             Self::Binned {
                 bases_per_row,
@@ -219,14 +219,14 @@ impl SignalBuilder {
         self,
         contig_index: usize,
         loaded_bounds: (u64, u64),
-    ) -> Result<SignalTable, Error> {
+    ) -> Result<WigTable, Error> {
         match self {
             Self::Raw(columns) => columns.into_table(contig_index, loaded_bounds, 1),
             Self::Binned {
                 bases_per_row,
                 bins,
             } => {
-                let mut columns = SignalColumns::default();
+                let mut columns = WigColumns::default();
                 for (bin, summary) in bins {
                     let start = bin * bases_per_row + 1;
                     columns.push_summary(

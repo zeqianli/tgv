@@ -6,8 +6,8 @@ use gv_core::{
     bed::{BedSchema, BedTable},
     gene::{GeneSchema, GeneTable},
     prelude::*,
-    signal::{SignalSchema, SignalTable},
     variant::{VariantSchema, VariantTable},
+    wig::{WigSchema, WigTable},
 };
 use polars::prelude::*;
 use schemars::JsonSchema;
@@ -99,7 +99,7 @@ pub enum TrackSummary {
         truncated: bool,
         items: Vec<BedRecord>,
     },
-    Signal {
+    Wig {
         track_id: TrackId,
         overlapping_records: usize,
         min: Option<f64>,
@@ -229,18 +229,18 @@ impl TrackSummary {
         })
     }
 
-    pub fn from_signal(
+    pub fn from_wig(
         track_id: TrackId,
-        signal: &SignalTable,
+        wig: &WigTable,
         contig_index: usize,
         region: &InspectInterval,
     ) -> Result<Self, gv_core::Error> {
-        let rows = signal.query(contig_index, region.start, region.end)?;
-        Ok(Self::Signal {
+        let rows = wig.query(contig_index, region.start, region.end)?;
+        Ok(Self::Wig {
             track_id,
             overlapping_records: rows.height(),
-            min: rows.column(SignalSchema::MIN)?.f64()?.min(),
-            max: rows.column(SignalSchema::MAX)?.f64()?.max(),
+            min: rows.column(WigSchema::MIN)?.f64()?.min(),
+            max: rows.column(WigSchema::MAX)?.f64()?.max(),
         })
     }
 }

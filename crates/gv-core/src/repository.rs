@@ -6,9 +6,9 @@ use crate::{
     reference::Reference,
     sequence::SequenceRepositoryEnum,
     settings::{FilePath, Settings},
-    signal::SignalRepositoryEnum,
     tracks::{TrackService, TrackServiceEnum},
     variant::VariantRepositoryEnum,
+    wig::WigRepositoryEnum,
 };
 
 use itertools::Itertools;
@@ -19,7 +19,7 @@ pub enum RepositoryFileIndex {
     Alignment(usize),
     Variant(usize),
     Bed(usize),
-    Signal(usize),
+    Wig(usize),
 }
 
 impl RepositoryFileIndex {
@@ -33,9 +33,7 @@ impl RepositoryFileIndex {
                 Some(Self::Variant(index - 1))
             }
             (Self::Bed(index), Self::Bed(gone)) if index > gone => Some(Self::Bed(index - 1)),
-            (Self::Signal(index), Self::Signal(gone)) if index > gone => {
-                Some(Self::Signal(index - 1))
-            }
+            (Self::Wig(index), Self::Wig(gone)) if index > gone => Some(Self::Wig(index - 1)),
             _ => Some(self),
         }
     }
@@ -45,7 +43,7 @@ pub struct Repository {
     pub alignment_repositories: Vec<AlignmentRepository>,
     pub variant_repositories: Vec<VariantRepositoryEnum>,
     pub bed_repositories: Vec<BedRepositoryEnum>,
-    pub signal_repositories: Vec<SignalRepositoryEnum>,
+    pub wig_repositories: Vec<WigRepositoryEnum>,
     pub track_service: Option<TrackServiceEnum>,
     pub sequence_service: Option<SequenceRepositoryEnum>,
 }
@@ -58,7 +56,7 @@ impl Repository {
             }
             RepositoryFileIndex::Variant(index) => self.variant_repositories[index].path(),
             RepositoryFileIndex::Bed(index) => self.bed_repositories[index].path(),
-            RepositoryFileIndex::Signal(index) => self.signal_repositories[index].path(),
+            RepositoryFileIndex::Wig(index) => self.wig_repositories[index].path(),
         }
     }
 
@@ -73,7 +71,7 @@ impl Repository {
             alignment_repositories: Vec::new(),
             variant_repositories: Vec::new(),
             bed_repositories: Vec::new(),
-            signal_repositories: Vec::new(),
+            wig_repositories: Vec::new(),
             track_service: TrackServiceEnum::new(settings).await?,
             sequence_service: SequenceRepositoryEnum::new(settings)?,
         };
@@ -182,10 +180,10 @@ impl Repository {
                     .push(BedRepositoryEnum::new(bed_path).await?);
                 RepositoryFileIndex::Bed(self.bed_repositories.len() - 1)
             }
-            FilePath::SignalPath(signal_path) => {
-                self.signal_repositories
-                    .push(SignalRepositoryEnum::new(signal_path)?);
-                RepositoryFileIndex::Signal(self.signal_repositories.len() - 1)
+            FilePath::WigPath(wig_path) => {
+                self.wig_repositories
+                    .push(WigRepositoryEnum::new(wig_path)?);
+                RepositoryFileIndex::Wig(self.wig_repositories.len() - 1)
             }
             FilePath::UntitledBed(_) => {
                 self.bed_repositories
@@ -206,8 +204,8 @@ impl Repository {
             RepositoryFileIndex::Bed(index) => {
                 self.bed_repositories.remove(index);
             }
-            RepositoryFileIndex::Signal(index) => {
-                self.signal_repositories.remove(index);
+            RepositoryFileIndex::Wig(index) => {
+                self.wig_repositories.remove(index);
             }
         }
     }
@@ -226,7 +224,7 @@ impl Repository {
                 .collect(),
             RepositoryFileIndex::Variant(i) => self.variant_repositories[i].read_contigs(),
             RepositoryFileIndex::Bed(i) => self.bed_repositories[i].read_contigs(),
-            RepositoryFileIndex::Signal(i) => self.signal_repositories[i].read_contigs(),
+            RepositoryFileIndex::Wig(i) => self.wig_repositories[i].read_contigs(),
         };
         for (name, length) in contigs {
             contig_header.update_or_add_contig(name, length, Vec::new(), ContigSource::File(index));

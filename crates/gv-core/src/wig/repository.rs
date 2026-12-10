@@ -1,4 +1,4 @@
-use super::signal::{SignalBuilder, SignalColumns, SignalSchema, SignalTable};
+use super::wig::{WigBuilder, WigColumns, WigSchema, WigTable};
 use crate::{
     alignment::is_url,
     error::Error,
@@ -15,43 +15,38 @@ use std::{
     str::SplitWhitespace,
 };
 
-const SIGNAL_BIN_BASE: u64 = 4;
+const WIG_BIN_BASE: u64 = 4;
 
-fn signal_bases_per_row(bases_per_column: u64) -> u64 {
+fn wig_bases_per_row(bases_per_column: u64) -> u64 {
     let mut bases_per_row = 1;
-    while bases_per_row * SIGNAL_BIN_BASE <= bases_per_column {
-        bases_per_row *= SIGNAL_BIN_BASE;
+    while bases_per_row * WIG_BIN_BASE <= bases_per_column {
+        bases_per_row *= WIG_BIN_BASE;
     }
     bases_per_row
 }
 
-fn read_signal_from_frames(
+fn read_wig_from_frames(
     frames: &HashMap<String, DataFrame>,
     region: &Region,
     contig_name: &str,
     bases_per_row: u64,
-) -> Result<SignalTable, Error> {
+) -> Result<WigTable, Error> {
     let contig_index = region.contig_index();
-    let mut builder = SignalBuilder::new(bases_per_row);
+    let mut builder = WigBuilder::new(bases_per_row);
     let Some(frame) = frames.get(contig_name) else {
         return builder.into_table(contig_index, (1, u64::MAX));
     };
-    if let SignalBuilder::Raw(_) = builder {
+    if let WigBuilder::Raw(_) = builder {
         let mut data = frame.clone();
         data.with_column(Column::new(
-            SignalSchema::CONTIG_INDEX.into(),
+            WigSchema::CONTIG_INDEX.into(),
             vec![contig_index as u64; data.height()],
         ))?;
-        return Ok(SignalTable::from_frame(
-            data,
-            contig_index,
-            (1, u64::MAX),
-            1,
-        ));
+        return Ok(WigTable::from_frame(data, contig_index, (1, u64::MAX), 1));
     }
-    let starts = frame.column(SignalSchema::START)?.u64()?;
-    let ends = frame.column(SignalSchema::END)?.u64()?;
-    let values = frame.column(SignalSchema::MEAN)?.f64()?;
+    let starts = frame.column(WigSchema::START)?.u64()?;
+    let ends = frame.column(WigSchema::END)?.u64()?;
+    let values = frame.column(WigSchema::MEAN)?.f64()?;
     for ((start, end), value) in starts
         .into_no_null_iter()
         .zip(ends.into_no_null_iter())
@@ -234,7 +229,7 @@ impl PlainWig {
         };
         let file = File::open(path).map_err(failed("open the wiggle"))?;
         let mut contigs: Vec<String> = Vec::new();
-        let mut columns: HashMap<String, SignalColumns> = HashMap::new();
+        let mut columns: HashMap<String, WigColumns> = HashMap::new();
         let mut section: Option<WigSection> = None;
         for line in BufReader::new(file).lines() {
             let line = line.map_err(failed("read the wiggle"))?;
@@ -309,7 +304,7 @@ impl PlainWig {
             };
             if !columns.contains_key(chrom) {
                 contigs.push(chrom.to_owned());
-                columns.insert(chrom.to_owned(), SignalColumns::default());
+                columns.insert(chrom.to_owned(), WigColumns::default());
             }
             columns
                 .get_mut(chrom)
@@ -327,13 +322,13 @@ impl PlainWig {
         })
     }
 
-    fn read_signal(
+    fn read_wig(
         &self,
         region: &Region,
         contig_name: &str,
         bases_per_row: u64,
-    ) -> Result<SignalTable, Error> {
-        read_signal_from_frames(&self.frames, region, contig_name, bases_per_row)
+    ) -> Result<WigTable, Error> {
+        read_wig_from_frames(&self.frames, region, contig_name, bases_per_row)
     }
 }
 
@@ -359,7 +354,7 @@ impl PlainBedGraph {
             Box::new(BufReader::new(file))
         };
         let mut contigs: Vec<String> = Vec::new();
-        let mut columns: HashMap<String, SignalColumns> = HashMap::new();
+        let mut columns: HashMap<String, WigColumns> = HashMap::new();
         for line in lines.lines() {
             let line = line.map_err(failed("read the bedGraph"))?;
             let Some((contig, start, end, value)) =
@@ -373,7 +368,7 @@ impl PlainBedGraph {
             };
             if !columns.contains_key(contig) {
                 contigs.push(contig.to_owned());
-                columns.insert(contig.to_owned(), SignalColumns::default());
+                columns.insert(contig.to_owned(), WigColumns::default());
             }
             columns
                 .get_mut(contig)
@@ -391,13 +386,13 @@ impl PlainBedGraph {
         })
     }
 
-    fn read_signal(
+    fn read_wig(
         &self,
         region: &Region,
         contig_name: &str,
         bases_per_row: u64,
-    ) -> Result<SignalTable, Error> {
-        read_signal_from_frames(&self.frames, region, contig_name, bases_per_row)
+    ) -> Result<WigTable, Error> {
+        read_wig_from_frames(&self.frames, region, contig_name, bases_per_row)
     }
 }
 
@@ -422,14 +417,14 @@ impl IndexedBedGraph {
         })
     }
 
-    fn read_signal(
+    fn read_wig(
         &mut self,
         region: &Region,
         contig_name: &str,
         bases_per_row: u64,
-    ) -> Result<SignalTable, Error> {
+    ) -> Result<WigTable, Error> {
         let contig_index = region.contig_index();
-        let mut builder = SignalBuilder::new(bases_per_row);
+        let mut builder = WigBuilder::new(bases_per_row);
         if !self.contigs.iter().any(|contig| contig == contig_name) {
             return builder.into_table(contig_index, (1, u64::MAX));
         }
@@ -516,14 +511,14 @@ impl BigWig {
             .unwrap_or(1)
     }
 
-    fn read_signal(
+    fn read_wig(
         &mut self,
         region: &Region,
         contig_name: &str,
         bases_per_row: u64,
-    ) -> Result<SignalTable, Error> {
+    ) -> Result<WigTable, Error> {
         let contig_index = region.contig_index();
-        let mut columns = SignalColumns::default();
+        let mut columns = WigColumns::default();
         if !self
             .reader
             .chroms()
@@ -580,14 +575,14 @@ impl BigWig {
     }
 }
 
-pub enum SignalRepositoryEnum {
+pub enum WigRepositoryEnum {
     BigWig(BigWig),
     PlainBedGraph(PlainBedGraph),
     IndexedBedGraph(IndexedBedGraph),
     PlainWig(PlainWig),
 }
 
-impl SignalRepositoryEnum {
+impl WigRepositoryEnum {
     pub fn new(path: &str) -> Result<Self, Error> {
         let lower = path.to_lowercase();
         let is_bigwig = lower.ends_with(".bw") || lower.ends_with(".bigwig");
@@ -657,30 +652,252 @@ impl SignalRepositoryEnum {
         match self {
             Self::BigWig(file) => file.bases_per_row(bases_per_column),
             Self::PlainBedGraph(_) | Self::IndexedBedGraph(_) | Self::PlainWig(_) => {
-                signal_bases_per_row(bases_per_column)
+                wig_bases_per_row(bases_per_column)
             }
         }
     }
 
-    pub fn read_signal(
+    pub fn read_wig(
         &mut self,
         region: &Region,
         contig_name: Option<&str>,
         bases_per_column: u64,
-    ) -> Result<SignalTable, Error> {
+    ) -> Result<WigTable, Error> {
         let bases_per_row = self.bases_per_row(bases_per_column);
         let Some(name) = contig_name else {
-            return SignalColumns::default().into_table(
+            return WigColumns::default().into_table(
                 region.contig_index(),
                 (1, u64::MAX),
                 bases_per_row,
             );
         };
         match self {
-            Self::BigWig(file) => file.read_signal(region, name, bases_per_row),
-            Self::PlainBedGraph(file) => file.read_signal(region, name, bases_per_row),
-            Self::IndexedBedGraph(file) => file.read_signal(region, name, bases_per_row),
-            Self::PlainWig(file) => file.read_signal(region, name, bases_per_row),
+            Self::BigWig(file) => file.read_wig(region, name, bases_per_row),
+            Self::PlainBedGraph(file) => file.read_wig(region, name, bases_per_row),
+            Self::IndexedBedGraph(file) => file.read_wig(region, name, bases_per_row),
+            Self::PlainWig(file) => file.read_wig(region, name, bases_per_row),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        intervals::{Focus, IntervalTable},
+        settings::{FilePath, classify_and_build_tracks},
+    };
+    use rstest::rstest;
+    use tempfile::TempDir;
+
+    fn write_wig(dir: &TempDir, name: &str, contents: &str) -> String {
+        let path = dir.path().join(name);
+        std::fs::write(&path, contents).unwrap();
+        path.to_str().unwrap().to_owned()
+    }
+
+    fn region(contig_index: usize, start: u64, end: u64) -> Region {
+        Region {
+            focus: Focus {
+                contig_index,
+                position: (start + end) / 2,
+            },
+            half_width: (end - start).div_ceil(2),
+        }
+    }
+
+    fn rows_from_table(table: &WigTable) -> Vec<(u64, u64, f64, f64, f64)> {
+        let starts = table.data.column(WigSchema::START).unwrap().u64().unwrap();
+        let ends = table.data.column(WigSchema::END).unwrap().u64().unwrap();
+        let means = table.data.column(WigSchema::MEAN).unwrap().f64().unwrap();
+        let mins = table.data.column(WigSchema::MIN).unwrap().f64().unwrap();
+        let maxes = table.data.column(WigSchema::MAX).unwrap().f64().unwrap();
+        starts
+            .into_no_null_iter()
+            .zip(ends.into_no_null_iter())
+            .zip(means.into_no_null_iter())
+            .zip(mins.into_no_null_iter())
+            .zip(maxes.into_no_null_iter())
+            .map(|((((start, end), mean), min), max)| (start, end, mean, min, max))
+            .collect()
+    }
+
+    #[rstest]
+    #[case::variable_step_default_span(
+        "test.wig",
+        "variableStep chrom=chr2\n300701 12.5\n300702 -4.0\n",
+        "chr2",
+        vec![(300_701, 300_701, 12.5), (300_702, 300_702, -4.0)]
+    )]
+    #[case::variable_step_with_span(
+        "test.wig",
+        "variableStep chrom=chr2 span=5\n300701\t12.5\n",
+        "chr2",
+        vec![(300_701, 300_705, 12.5)]
+    )]
+    #[case::fixed_step_defaults(
+        "test.wig",
+        "fixedStep chrom=chr3 start=10\n1.5\n-2.5\n",
+        "chr3",
+        vec![(10, 10, 1.5), (11, 11, -2.5)]
+    )]
+    #[case::fixed_step_with_step_and_span(
+        "test.wig",
+        "fixedStep chrom=chr3 start=400601 step=100 span=5\n11\n22\n33\n",
+        "chr3",
+        vec![
+            (400_601, 400_605, 11.0),
+            (400_701, 400_705, 22.0),
+            (400_801, 400_805, 33.0),
+        ]
+    )]
+    #[case::ucsc_headers_and_mixed_sections(
+        "mixed.wiggle",
+        concat!(
+            "browser position chr19:100-500\r\n",
+            "# comment line\r\n",
+            "track type=wiggle_0 name=\"mixed\" visibility=full\r\n",
+            "fixedStep chrom=chr19 start=300 step=50 span=10\r\n",
+            "20\r\n",
+            "30\r\n",
+            "track type=wiggle_0 name=\"second\"\r\n",
+            "variableStep chrom=chr19 span=5\r\n",
+            "100 10.0\r\n",
+        ),
+        "chr19",
+        vec![
+            (100, 104, 10.0),
+            (300, 309, 20.0),
+            (350, 359, 30.0),
+        ]
+    )]
+    fn reads_plain_wig(
+        #[case] file_name: &str,
+        #[case] contents: &str,
+        #[case] contig: &str,
+        #[case] expected: Vec<(u64, u64, f64)>,
+    ) {
+        let dir = TempDir::new().unwrap();
+        let path = write_wig(&dir, file_name, contents);
+        assert_eq!(
+            classify_and_build_tracks(std::slice::from_ref(&path)).unwrap(),
+            vec![FilePath::WigPath(path.clone())]
+        );
+        let mut repository = WigRepositoryEnum::new(&path).unwrap();
+        assert!(matches!(repository, WigRepositoryEnum::PlainWig(_)));
+        assert_eq!(repository.read_contigs(), vec![(contig.to_owned(), None)]);
+
+        let viewed = region(2, 1, 1_000_000);
+        let table = repository.read_wig(&viewed, Some(contig), 1).unwrap();
+        assert_eq!(table.bases_per_row, 1);
+        assert!(table.has_complete_data(&viewed, 1));
+        assert_eq!(
+            rows_from_table(&table),
+            expected
+                .into_iter()
+                .map(|(start, end, value)| (start, end, value, value, value))
+                .collect::<Vec<_>>()
+        );
+        let queried = table.query(2, 1, 1_000_000).unwrap();
+        assert_eq!(queried.height(), table.data.height());
+    }
+
+    #[test]
+    fn plain_wig_bins_when_zoomed_out_and_handles_missing_contig() {
+        let dir = TempDir::new().unwrap();
+        let path = write_wig(
+            &dir,
+            "binned.wig",
+            "fixedStep chrom=chr1 start=1 step=1\n10\n20\n30\n40\n2\n6\n",
+        );
+        let mut repository = WigRepositoryEnum::new(&path).unwrap();
+        let viewed = region(0, 1, 16);
+
+        let table = repository.read_wig(&viewed, Some("chr1"), 4).unwrap();
+        assert_eq!(table.bases_per_row, 4);
+        assert_eq!(
+            rows_from_table(&table),
+            vec![(1, 4, 25.0, 10.0, 40.0), (5, 8, 4.0, 2.0, 6.0)]
+        );
+
+        let missing = repository.read_wig(&viewed, Some("chr2"), 1).unwrap();
+        assert_eq!(missing.data.height(), 0);
+    }
+
+    #[test]
+    fn rejects_remote_wig_url() {
+        let error = WigRepositoryEnum::new("https://example.org/signal.wig")
+            .err()
+            .unwrap();
+        assert!(matches!(
+            error,
+            Error::UnsupportedRemoteFormat {
+                format: "wiggle",
+                ..
+            }
+        ));
+    }
+
+    #[rstest]
+    #[case::data_before_declaration(
+        "100 1.5\n",
+        "data line before a variableStep or fixedStep declaration"
+    )]
+    #[case::data_after_track_without_declaration(
+        "variableStep chrom=chr1\n10 1.0\ntrack type=wiggle_0\n20 2.0\n",
+        "data line before a variableStep or fixedStep declaration"
+    )]
+    #[case::missing_chrom("variableStep span=5\n", "missing chrom parameter")]
+    #[case::empty_chrom("variableStep chrom=\n", "the chrom is empty")]
+    #[case::duplicate_chrom("variableStep chrom=chr1 chrom=chr2\n", "duplicate chrom parameter")]
+    #[case::unknown_variable_step_param(
+        "variableStep chrom=chr1 step=2\n",
+        "unknown variableStep parameter"
+    )]
+    #[case::malformed_param("variableStep chrom\n", "expected key=value parameter")]
+    #[case::zero_span(
+        "variableStep chrom=chr1 span=0\n",
+        "the span isn't a positive integer"
+    )]
+    #[case::missing_fixed_start("fixedStep chrom=chr1 step=10\n", "missing start parameter")]
+    #[case::zero_fixed_start(
+        "fixedStep chrom=chr1 start=0 step=10\n",
+        "the start isn't a positive integer"
+    )]
+    #[case::zero_fixed_step(
+        "fixedStep chrom=chr1 start=1 step=0\n",
+        "the step isn't a positive integer"
+    )]
+    #[case::unknown_fixed_step_param(
+        "fixedStep chrom=chr1 start=1 foo=bar\n",
+        "unknown fixedStep parameter"
+    )]
+    #[case::variable_step_zero_start(
+        "variableStep chrom=chr1\n0 1.0\n",
+        "the start isn't a positive integer"
+    )]
+    #[case::variable_step_wrong_field_count(
+        "variableStep chrom=chr1\n10\n",
+        "expected two fields for variableStep"
+    )]
+    #[case::fixed_step_extra_field(
+        "fixedStep chrom=chr1 start=1\n1.0 2.0\n",
+        "expected one value for fixedStep"
+    )]
+    #[case::non_numeric_value("fixedStep chrom=chr1 start=1\nabc\n", "the value isn't a number")]
+    #[case::nan_value("fixedStep chrom=chr1 start=1\nNaN\n", "the value isn't finite")]
+    #[case::inf_value("variableStep chrom=chr1\n10 inf\n", "the value isn't finite")]
+    #[case::interval_overflow(
+        "variableStep chrom=chr1 span=5\n18446744073709551615 1.0\n",
+        "the interval overflows"
+    )]
+    fn rejects_invalid_wig_lines(#[case] contents: &str, #[case] expected_reason: &'static str) {
+        let dir = TempDir::new().unwrap();
+        let path = write_wig(&dir, "bad.wig", contents);
+        let error = WigRepositoryEnum::new(&path).err().unwrap();
+        assert!(
+            matches!(error, Error::InvalidWigLine { reason, .. } if reason == expected_reason),
+            "unexpected error: {error:?}"
+        );
     }
 }

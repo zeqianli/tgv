@@ -464,7 +464,7 @@ impl Dataset {
             }
             RepositoryFileIndex::Alignment(_)
             | RepositoryFileIndex::Variant(_)
-            | RepositoryFileIndex::Signal(_) => false,
+            | RepositoryFileIndex::Wig(_) => false,
         }
     }
 
@@ -690,12 +690,9 @@ impl Dataset {
                     contig_index,
                     &region,
                 )?,
-                RepositoryFileIndex::Signal(index) => TrackSummary::from_signal(
-                    id,
-                    &self.query.signals[index],
-                    contig_index,
-                    &region,
-                )?,
+                RepositoryFileIndex::Wig(index) => {
+                    TrackSummary::from_wig(id, &self.query.wigs[index], contig_index, &region)?
+                }
             };
             track_summaries.push(summary);
         }

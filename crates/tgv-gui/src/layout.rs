@@ -595,8 +595,8 @@ mod tests {
                     FilePath::BedPath(format!("sample-{i}.bed")),
                     format!("sample-{i}.bed"),
                 ),
-                RepositoryFileIndex::Signal(i) => (
-                    FilePath::SignalPath(format!("sample-{i}.bw")),
+                RepositoryFileIndex::Wig(i) => (
+                    FilePath::WigPath(format!("sample-{i}.bw")),
                     format!("sample-{i}.bw"),
                 ),
             };

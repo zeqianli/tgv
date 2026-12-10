@@ -104,12 +104,10 @@ impl TrackRegistry {
         }
     }
 
-    pub fn signal_index(&self, id: TrackId) -> Result<usize, Error> {
+    pub fn wig_index(&self, id: TrackId) -> Result<usize, Error> {
         match self.get(id).repository_index {
-            RepositoryFileIndex::Signal(index) => Ok(index),
-            _ => Err(Error::StateError(format!(
-                "Track {id} is not a signal track."
-            ))),
+            RepositoryFileIndex::Wig(index) => Ok(index),
+            _ => Err(Error::StateError(format!("Track {id} is not a wig track."))),
         }
     }
 }
@@ -131,7 +129,7 @@ mod tests {
                 }),
                 Variant(i) => FilePath::VariantPath(format!("{i}.vcf")),
                 Bed(i) => FilePath::BedPath(format!("{i}.bed")),
-                RepositoryFileIndex::Signal(i) => FilePath::SignalPath(format!("{i}.bw")),
+                RepositoryFileIndex::Wig(i) => FilePath::WigPath(format!("{i}.bw")),
             };
             registry.push(index, file_path);
         }
