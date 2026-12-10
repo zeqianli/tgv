@@ -23,11 +23,6 @@ pub struct UcscApiTrackService {
     client: Client,
 
     cache: TrackCache,
-
-    /// hub_url for UCSC accessions.
-    /// None: Not initialized.
-    /// Some(url): Queried and found.
-    hub_url: Option<String>,
 }
 
 impl UcscApiTrackService {
@@ -35,7 +30,6 @@ impl UcscApiTrackService {
         Ok(Self {
             client: Client::new(),
             cache: TrackCache::default(),
-            hub_url: None,
         })
     }
 
@@ -74,21 +68,13 @@ impl UcscApiTrackService {
         };
 
         let query_url = match reference {
-            Reference::Hg19 | Reference::Hg38 | Reference::UcscGenome(_) => format!(
+            Reference::Hg19
+            | Reference::Hg38
+            | Reference::UcscGenome(_)
+            | Reference::UcscAccession(_) => format!(
                 "https://api.genome.ucsc.edu/getData/track?genome={}&track={}&chrom={}",
                 reference, preferred_track, contig_name
             ),
-            Reference::UcscAccession(genome) => {
-                let hub_url = self.hub_url.clone().unwrap_or({
-                    let hub_url = self.get_hub_url_for_genark_accession(genome).await?;
-                    self.hub_url = Some(hub_url.clone());
-                    hub_url
-                });
-                format!(
-                    "https://api.genome.ucsc.edu/getData/track?hubUrl={}&genome={}&track={}&chrom={}",
-                    hub_url, genome, preferred_track, contig_name
-                )
-            }
             _ => {
                 return Err(Error::StateError(
                     "UcscApi can only be used for UCSC reference genomes.".to_string(),
@@ -172,22 +158,13 @@ impl TrackService for UcscApiTrackService {
 
     async fn get_all_contigs(&mut self, reference: &Reference) -> Result<Vec<Contig>, Error> {
         let query_url = match reference {
-            Reference::Hg19 | Reference::Hg38 | Reference::UcscGenome(_) => {
+            Reference::Hg19
+            | Reference::Hg38
+            | Reference::UcscGenome(_)
+            | Reference::UcscAccession(_) => {
                 format!(
                     "https://api.genome.ucsc.edu/list/chromosomes?genome={}",
                     reference
-                )
-            }
-            Reference::UcscAccession(genome) => {
-                let hub_url = self.hub_url.clone().unwrap_or({
-                    let hub_url = self.get_hub_url_for_genark_accession(genome).await?;
-                    self.hub_url = Some(hub_url.clone());
-                    hub_url
-                });
-
-                format!(
-                    "https://api.genome.ucsc.edu/list/chromosomes?hubUrl={};genome={}",
-                    hub_url, genome
                 )
             }
             _ => {
@@ -240,21 +217,13 @@ impl TrackService for UcscApiTrackService {
     ) -> Result<CytobandTable, Error> {
         // Without a `chrom` parameter, the API returns the bands of every contig.
         let query_url = match reference {
-            Reference::Hg19 | Reference::Hg38 | Reference::UcscGenome(_) => format!(
+            Reference::Hg19
+            | Reference::Hg38
+            | Reference::UcscGenome(_)
+            | Reference::UcscAccession(_) => format!(
                 "https://api.genome.ucsc.edu/getData/track?genome={}&track=cytoBandIdeo",
                 reference
             ),
-            Reference::UcscAccession(genome) => {
-                if self.hub_url.is_none() {
-                    let hub_url = self.get_hub_url_for_genark_accession(genome).await?;
-                    self.hub_url = Some(hub_url);
-                }
-                let hub_url = self.hub_url.as_ref().unwrap();
-                format!(
-                    "https://api.genome.ucsc.edu/getData/track?hubUrl={}&genome={}&track=cytoBandIdeo",
-                    hub_url, genome
-                )
-            }
             _ => {
                 return Err(Error::StateError(
                     "UcscApi tracks can only be used for UCSC reference genomes.".to_string(),
@@ -285,21 +254,13 @@ impl TrackService for UcscApiTrackService {
         reference: &Reference,
     ) -> Result<Option<String>, Error> {
         let query_url = match reference {
-            Reference::Hg19 | Reference::Hg38 | Reference::UcscGenome(_) => format!(
+            Reference::Hg19
+            | Reference::Hg38
+            | Reference::UcscGenome(_)
+            | Reference::UcscAccession(_) => format!(
                 "https://api.genome.ucsc.edu/list/tracks?trackLeavesOnly=1;genome={}",
                 reference,
             ),
-            Reference::UcscAccession(genome) => {
-                if self.hub_url.is_none() {
-                    let hub_url = self.get_hub_url_for_genark_accession(genome).await?;
-                    self.hub_url = Some(hub_url);
-                }
-                let hub_url = self.hub_url.as_ref().unwrap();
-                format!(
-                    "https://api.genome.ucsc.edu/list/tracks?trackLeavesOnly=1;hubUrl={};genome={}",
-                    hub_url, genome
-                )
-            }
             _ => {
                 return Err(Error::StateError(
                     "UcscApi tracks can only be used for UCSC reference genomes.".to_string(),

@@ -12,11 +12,6 @@ use std::time::Instant;
 pub struct UCSCApiSequenceRepository {
     client: Client,
     reference: Reference,
-
-    /// Used when using UCSC APIs and the reference is a UCSC Accession.
-    /// None: Not queried yet
-    /// Some(hub_url): Queried and cached.
-    hub_url: Option<String>,
 }
 
 impl UCSCApiSequenceRepository {
@@ -25,7 +20,6 @@ impl UCSCApiSequenceRepository {
         Ok(Self {
             client: Client::new(),
             reference: reference.clone(),
-            hub_url: None,
         })
     }
 
@@ -37,51 +31,20 @@ impl UCSCApiSequenceRepository {
         end: u64,
     ) -> Result<String, Error> {
         match &self.reference {
-            Reference::Hg19 | Reference::Hg38 | Reference::UcscGenome(_) => Ok(format!(
+            Reference::Hg19
+            | Reference::Hg38
+            | Reference::UcscGenome(_)
+            | Reference::UcscAccession(_) => Ok(format!(
                 "https://api.genome.ucsc.edu/getData/sequence?genome={};chrom={};start={};end={}",
                 self.reference,
                 contig_name,
                 start - 1, // start is 0-based, inclusive.
                 end
             )),
-            Reference::UcscAccession(genome) => {
-                if self.hub_url.is_none() {
-                    let hub_url = self.get_hub_url_for_genark_accession(genome).await?;
-                    self.hub_url = Some(hub_url);
-                }
-                let hub_url = self.hub_url.as_ref().unwrap();
-                Ok(format!(
-                    "https://api.genome.ucsc.edu/getData/sequence?hubUrl={}&genome={};chrom={};start={};end={}",
-                    hub_url,
-                    genome,
-                    contig_name,
-                    start - 1,
-                    end
-                ))
-            }
             _ => Err(Error::StateError(
                 "UcscApi can only be used for UCSC reference genomes.".to_string(),
             )),
         }
-    }
-
-    pub async fn get_hub_url_for_genark_accession(&self, accession: &str) -> Result<String, Error> {
-        let url = format!(
-            "https://api.genome.ucsc.edu/list/genarkGenomes?genome={}",
-            accession
-        );
-        log::info!("HTTP request: method=GET url={url} context=UCSC sequence GenArk hub lookup");
-        let started = Instant::now();
-        let response = self.client.get(&url).send().await?;
-        log::info!(
-            "HTTP response: status={} url={} context=UCSC sequence GenArk hub lookup elapsed_ms={}",
-            response.status(),
-            url,
-            started.elapsed().as_millis()
-        );
-        let response = response.json::<UcscApiHubUrlResponse>().await?;
-
-        response.get_hub_url(accession)
     }
 }
 
@@ -145,22 +108,13 @@ impl UCSCApiSequenceRepository {
 
     pub async fn get_all_contigs(&mut self) -> Result<Vec<Contig>, Error> {
         let query_url = match &self.reference {
-            Reference::Hg19 | Reference::Hg38 | Reference::UcscGenome(_) => {
+            Reference::Hg19
+            | Reference::Hg38
+            | Reference::UcscGenome(_)
+            | Reference::UcscAccession(_) => {
                 format!(
                     "https://api.genome.ucsc.edu/list/chromosomes?genome={}",
                     self.reference
-                )
-            }
-            Reference::UcscAccession(genome) => {
-                let hub_url = self.hub_url.clone().unwrap_or({
-                    let hub_url = self.get_hub_url_for_genark_accession(genome).await?;
-                    self.hub_url = Some(hub_url.clone());
-                    hub_url
-                });
-
-                format!(
-                    "https://api.genome.ucsc.edu/list/chromosomes?hubUrl={};genome={}",
-                    hub_url, genome
                 )
             }
             _ => {
