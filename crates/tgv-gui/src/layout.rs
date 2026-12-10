@@ -254,6 +254,16 @@ impl MainLayout {
         }
     }
 
+    pub fn reset_track_height(&mut self, target: FocusTarget) {
+        if let Some(index) = self
+            .tracks
+            .iter()
+            .position(|area| area.rows_target() == Some(target))
+        {
+            self.track_heights[index] = None;
+        }
+    }
+
     /// Resolve the requested layout within the window. `labels` are the sidebar labels of the
     /// file tracks, by track ID.
     pub fn resolve(
@@ -378,10 +388,7 @@ impl MainLayout {
         let sidebar_labels = sidebar_sections
             .iter()
             .filter_map(|(area_type, section)| {
-                let id = match area_type {
-                    AreaType::Coverage(id) | AreaType::Variant(id) | AreaType::Bed(id) => *id,
-                    _ => return None,
-                };
+                let id = area_type.track_id()?;
                 (sidebar_width > 0.0).then(|| SidebarLabel {
                     area: *section,
                     area_type: *area_type,
@@ -491,31 +498,24 @@ impl ResolvedMainLayout {
     /// The gap nearest to `y` between the file tracks in `track_order`. Above a track's middle,
     /// files go above it; below, they go below it. Without file tracks, they go below the ruler.
     pub fn drop_target(&self, y: f32, track_order: &TrackOrder) -> DropTarget {
-        // Each track's top and bottom, over all of its areas, such as an alignment's coverage
-        // and reads.
-        let spans = track_order
-            .ids
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &id)| {
-                self.areas
-                    .iter()
-                    .filter(|(area, _)| {
-                        matches!(
-                            area,
-                            AreaType::Coverage(track)
-                                | AreaType::Alignment(track)
-                                | AreaType::Variant(track)
-                                | AreaType::Bed(track)
-                                if *track == id
-                        )
-                    })
-                    .map(|(_, rect)| (rect.y, rect.bottom()))
-                    .reduce(|(top, bottom), (y, end)| (top.min(y), bottom.max(end)))
-                    .map(|(top, bottom)| (index, top, bottom))
-            })
-            .collect::<Vec<_>>();
-        let Some(&(first_index, first_top, _)) = spans.first() else {
+        let mut spans: Vec<(usize, TrackId, f32, f32)> = Vec::new();
+        for &(area, rect) in &self.areas {
+            let Some(id) = area.track_id() else {
+                continue;
+            };
+            match spans.last_mut() {
+                Some((_, last_id, top, bottom)) if *last_id == id => {
+                    *top = (*top).min(rect.y);
+                    *bottom = (*bottom).max(rect.bottom());
+                }
+                _ => {
+                    if let Some(order_index) = track_order.position(id) {
+                        spans.push((order_index, id, rect.y, rect.bottom()));
+                    }
+                }
+            }
+        }
+        let Some(&(first_index, _, first_top, _)) = spans.first() else {
             let y = self
                 .area(AreaType::Coordinate)
                 .map_or(self.main_area.y, |ruler| ruler.bottom());
@@ -523,13 +523,13 @@ impl ResolvedMainLayout {
         };
         let gap = spans
             .iter()
-            .position(|(_, top, bottom)| y < (top + bottom) / 2.0)
+            .position(|&(_, _, top, bottom)| y < (top + bottom) / 2.0)
             .unwrap_or(spans.len());
         let (position, y) = match gap {
             0 => (first_index, first_top),
-            gap if gap == spans.len() => (spans[gap - 1].0 + 1, spans[gap - 1].2),
+            gap if gap == spans.len() => (spans[gap - 1].0 + 1, spans[gap - 1].3),
             // Between two tracks, the gap is the middle of any divider between them.
-            gap => (spans[gap].0, (spans[gap - 1].2 + spans[gap].1) / 2.0),
+            gap => (spans[gap].0, (spans[gap - 1].3 + spans[gap].2) / 2.0),
         };
         DropTarget { position, y }
     }

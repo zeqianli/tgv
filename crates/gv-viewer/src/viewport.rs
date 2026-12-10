@@ -1,6 +1,9 @@
 use crate::message::FocusTarget;
-use gv_core::intervals::{Focus, Region};
-use gv_core::message::{Scroll, Zoom};
+use gv_core::{
+    intervals::{Focus, Region},
+    message::{Scroll, Zoom},
+    stacking::STACKING_GAP,
+};
 use std::{collections::HashMap, fmt::Debug, ops::Range};
 
 /// How many bases a screen unit covers, and what can be shown at that zoom.
@@ -36,6 +39,8 @@ pub trait Scale: Copy + Debug + Default + PartialEq + Send + 'static {
 
     /// The scale for a zoom from a session file. Front ends with whole-number scales round it.
     fn from_bases_per_unit(bases: f64) -> Self;
+
+    fn stacking_gap(&self) -> u64;
 }
 
 /// The terminal UI's scale: a whole number of bases per column.
@@ -106,6 +111,10 @@ impl Scale for ColumnScale {
 
     fn from_bases_per_unit(bases: f64) -> Self {
         Self((bases.round() as u64).max(1))
+    }
+
+    fn stacking_gap(&self) -> u64 {
+        self.0.saturating_mul(2).saturating_sub(1).max(STACKING_GAP)
     }
 }
 
@@ -207,6 +216,12 @@ impl Scale for PixelScale {
         Self {
             bases_per_pixel: bases.max(1.0 / Self::MAX_PIXELS_PER_BASE),
         }
+    }
+
+    fn stacking_gap(&self) -> u64 {
+        ((self.bases_per_pixel * 2.0).ceil() as u64)
+            .saturating_sub(1)
+            .max(STACKING_GAP)
     }
 }
 

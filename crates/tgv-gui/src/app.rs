@@ -25,7 +25,10 @@ use gpui::{
     IntoElement, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
     PathPromptOptions, PinchEvent, Render, ScrollEvent, Styled, Window, canvas, div, px,
 };
-use gv_core::message::{BasesPerUnit, Movement, Zoom};
+use gv_core::{
+    message::{BasesPerUnit, Movement, Zoom},
+    settings::file_name,
+};
 use gv_viewer::{
     message::{UiAction, UpdateLayoutAction},
     popup::{PopupScroll, TextPopup},
@@ -347,7 +350,11 @@ impl App {
                         );
                     }
                 }
-                Effect::RowsChanged => {}
+                Effect::RowsChanged(target) => {
+                    if let Some(layout) = self.layout.as_mut() {
+                        layout.reset_track_height(target);
+                    }
+                }
                 Effect::SceneChanged => self.mouse_state = MouseState::default(),
             }
         }
@@ -603,6 +610,10 @@ impl App {
         let (Some(frame), Some(resolved)) = (&self.frame, &self.resolved_layout) else {
             return;
         };
+        if frame.scene != Scene::Main {
+            self.drop_indicator = None;
+            return;
+        }
         let target = resolved.drop_target(y, &frame.track_order);
         match &mut self.drop_indicator {
             Some(indicator) => {
@@ -645,24 +656,42 @@ impl App {
         self.handle(vec![action.into()], cx);
     }
 
-    /// Returns the drop indicator's gap and opacity, and requests frames while it fades in.
-    fn animate_drop_indicator(&mut self, window: &mut Window, cx: &GpuiApp) -> Option<DropGap> {
-        if !cx.has_active_drag() {
-            // The files left the window, or were dropped.
+    fn active_drop_gap(&mut self, window: &mut Window, cx: &GpuiApp) -> Option<DropGap> {
+        if !cx.has_active_drag()
+            || self
+                .frame
+                .as_ref()
+                .is_none_or(|frame| frame.scene != Scene::Main)
+        {
             self.drop_indicator = None;
         }
-        let indicator = self.drop_indicator.as_ref()?;
-        let now = Instant::now();
-        let alpha = (now.duration_since(indicator.appeared).as_secs_f32()
-            / DROP_FADE_IN.as_secs_f32())
-        .min(1.0);
-        if alpha < 1.0 {
-            window.request_animation_frame();
+        if let Some(indicator) = self.drop_indicator.as_ref() {
+            let now = Instant::now();
+            let alpha = (now.duration_since(indicator.appeared).as_secs_f32()
+                / DROP_FADE_IN.as_secs_f32())
+            .min(1.0);
+            if alpha < 1.0 {
+                window.request_animation_frame();
+            }
+            return Some(DropGap {
+                y: indicator.target.y,
+                alpha,
+                label: "Drop to add tracks here".to_string(),
+            });
         }
+        let frame = self.frame.as_ref()?;
+        let preview = self.mouse_state.reorder()?;
+        let target = preview.target?;
+        let label = if frame.tracks.contains(preview.track) {
+            let raw = frame.tracks.get(preview.track).file_path.to_string();
+            format!("Move {} here", file_name(&raw))
+        } else {
+            "Move track here".to_string()
+        };
         Some(DropGap {
-            y: indicator.target.y,
-            alpha,
-            label: "Drop to add tracks here".to_string(),
+            y: target.y,
+            alpha: 1.0,
+            label,
         })
     }
 
@@ -695,7 +724,9 @@ impl Render for App {
 
         if let (Some(frame), Some(layout)) = (self.frame.clone(), &self.layout) {
             let resolved = layout.resolve(window_rect, &frame.track_labels, &frame.track_rows);
-            if let Some(indicator) = &mut self.drop_indicator {
+            if frame.scene == Scene::Main
+                && let Some(indicator) = &mut self.drop_indicator
+            {
                 indicator.target =
                     resolved.drop_target(f32::from(window.mouse_position().y), &frame.track_order);
             }
@@ -714,7 +745,7 @@ impl Render for App {
             }
         }
 
-        let drop_gap = self.animate_drop_indicator(window, cx);
+        let drop_gap = self.active_drop_gap(window, cx);
         let waiting = self
             .waiting_since
             .is_some_and(|since| since.elapsed() >= LOADING_NOTICE_DELAY);
@@ -818,7 +849,7 @@ impl Render for App {
                                     hover: hover.as_deref(),
                                     waiting,
                                 },
-                                drop_gap,
+                                drop_gap.as_ref(),
                                 &palette,
                                 window,
                                 cx,

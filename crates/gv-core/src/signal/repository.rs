@@ -12,16 +12,54 @@ use std::{
     collections::HashMap,
     fs::File,
     io::{BufRead, BufReader},
+    str::SplitWhitespace,
 };
 
-const BEDGRAPH_BIN_BASE: u64 = 4;
+const SIGNAL_BIN_BASE: u64 = 4;
 
-fn bedgraph_bases_per_row(bases_per_column: u64) -> u64 {
+fn signal_bases_per_row(bases_per_column: u64) -> u64 {
     let mut bases_per_row = 1;
-    while bases_per_row * BEDGRAPH_BIN_BASE <= bases_per_column {
-        bases_per_row *= BEDGRAPH_BIN_BASE;
+    while bases_per_row * SIGNAL_BIN_BASE <= bases_per_column {
+        bases_per_row *= SIGNAL_BIN_BASE;
     }
     bases_per_row
+}
+
+fn read_signal_from_frames(
+    frames: &HashMap<String, DataFrame>,
+    region: &Region,
+    contig_name: &str,
+    bases_per_row: u64,
+) -> Result<SignalTable, Error> {
+    let contig_index = region.contig_index();
+    let mut builder = SignalBuilder::new(bases_per_row);
+    let Some(frame) = frames.get(contig_name) else {
+        return builder.into_table(contig_index, (1, u64::MAX));
+    };
+    if let SignalBuilder::Raw(_) = builder {
+        let mut data = frame.clone();
+        data.with_column(Column::new(
+            SignalSchema::CONTIG_INDEX.into(),
+            vec![contig_index as u64; data.height()],
+        ))?;
+        return Ok(SignalTable::from_frame(
+            data,
+            contig_index,
+            (1, u64::MAX),
+            1,
+        ));
+    }
+    let starts = frame.column(SignalSchema::START)?.u64()?;
+    let ends = frame.column(SignalSchema::END)?.u64()?;
+    let values = frame.column(SignalSchema::MEAN)?.f64()?;
+    for ((start, end), value) in starts
+        .into_no_null_iter()
+        .zip(ends.into_no_null_iter())
+        .zip(values.into_no_null_iter())
+    {
+        builder.push(start, end, value);
+    }
+    builder.into_table(contig_index, (1, u64::MAX))
 }
 
 fn parse_bedgraph_line(line: &str) -> Result<Option<(&str, u64, u64, f64)>, &'static str> {
@@ -48,6 +86,255 @@ fn parse_bedgraph_line(line: &str) -> Result<Option<(&str, u64, u64, f64)>, &'st
         return Err("the start isn't before the end");
     }
     Ok(Some((contig, start + 1, end, value)))
+}
+
+enum WigSection {
+    VariableStep {
+        chrom: String,
+        span: u64,
+    },
+    FixedStep {
+        chrom: String,
+        next_start: Option<u64>,
+        step: u64,
+        span: u64,
+    },
+}
+
+fn parse_positive_u64(value: &str, err: &'static str) -> Result<u64, &'static str> {
+    let parsed: u64 = value.parse().map_err(|_| err)?;
+    if parsed == 0 {
+        return Err(err);
+    }
+    Ok(parsed)
+}
+
+fn parse_wig_declaration(
+    kind: &str,
+    params: SplitWhitespace<'_>,
+) -> Result<WigSection, &'static str> {
+    match kind {
+        "variableStep" => {
+            let mut chrom: Option<String> = None;
+            let mut span: Option<u64> = None;
+            for token in params {
+                let Some((key, value)) = token.split_once('=') else {
+                    return Err("expected key=value parameter");
+                };
+                match key {
+                    "chrom" => {
+                        if chrom.is_some() {
+                            return Err("duplicate chrom parameter");
+                        }
+                        if value.is_empty() {
+                            return Err("the chrom is empty");
+                        }
+                        chrom = Some(value.to_owned());
+                    }
+                    "span" => {
+                        if span.is_some() {
+                            return Err("duplicate span parameter");
+                        }
+                        span = Some(parse_positive_u64(
+                            value,
+                            "the span isn't a positive integer",
+                        )?);
+                    }
+                    _ => return Err("unknown variableStep parameter"),
+                }
+            }
+            let Some(chrom) = chrom else {
+                return Err("missing chrom parameter");
+            };
+            Ok(WigSection::VariableStep {
+                chrom,
+                span: span.unwrap_or(1),
+            })
+        }
+        "fixedStep" => {
+            let mut chrom: Option<String> = None;
+            let mut start: Option<u64> = None;
+            let mut step: Option<u64> = None;
+            let mut span: Option<u64> = None;
+            for token in params {
+                let Some((key, value)) = token.split_once('=') else {
+                    return Err("expected key=value parameter");
+                };
+                match key {
+                    "chrom" => {
+                        if chrom.is_some() {
+                            return Err("duplicate chrom parameter");
+                        }
+                        if value.is_empty() {
+                            return Err("the chrom is empty");
+                        }
+                        chrom = Some(value.to_owned());
+                    }
+                    "start" => {
+                        if start.is_some() {
+                            return Err("duplicate start parameter");
+                        }
+                        start = Some(parse_positive_u64(
+                            value,
+                            "the start isn't a positive integer",
+                        )?);
+                    }
+                    "step" => {
+                        if step.is_some() {
+                            return Err("duplicate step parameter");
+                        }
+                        step = Some(parse_positive_u64(
+                            value,
+                            "the step isn't a positive integer",
+                        )?);
+                    }
+                    "span" => {
+                        if span.is_some() {
+                            return Err("duplicate span parameter");
+                        }
+                        span = Some(parse_positive_u64(
+                            value,
+                            "the span isn't a positive integer",
+                        )?);
+                    }
+                    _ => return Err("unknown fixedStep parameter"),
+                }
+            }
+            let Some(chrom) = chrom else {
+                return Err("missing chrom parameter");
+            };
+            let Some(start) = start else {
+                return Err("missing start parameter");
+            };
+            Ok(WigSection::FixedStep {
+                chrom,
+                next_start: Some(start),
+                step: step.unwrap_or(1),
+                span: span.unwrap_or(1),
+            })
+        }
+        _ => unreachable!(),
+    }
+}
+
+pub struct PlainWig {
+    path: String,
+    contigs: Vec<String>,
+    frames: HashMap<String, DataFrame>,
+}
+
+impl PlainWig {
+    fn open(path: &str) -> Result<Self, Error> {
+        let failed = |operation| {
+            move |source| Error::FileOperationError {
+                operation,
+                path: path.into(),
+                source,
+            }
+        };
+        let file = File::open(path).map_err(failed("open the wiggle"))?;
+        let mut contigs: Vec<String> = Vec::new();
+        let mut columns: HashMap<String, SignalColumns> = HashMap::new();
+        let mut section: Option<WigSection> = None;
+        for line in BufReader::new(file).lines() {
+            let line = line.map_err(failed("read the wiggle"))?;
+            let invalid = |reason| Error::InvalidWigLine {
+                path: path.to_owned(),
+                line: line.clone(),
+                reason,
+            };
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let mut fields = trimmed.split_whitespace();
+            let first = fields.next().expect("non-empty trimmed line");
+            match first {
+                "browser" => continue,
+                "track" => {
+                    section = None;
+                    continue;
+                }
+                "variableStep" | "fixedStep" => {
+                    section = Some(parse_wig_declaration(first, fields).map_err(invalid)?);
+                    continue;
+                }
+                _ => {}
+            }
+            let (chrom, start, end, value) = match section.as_mut() {
+                None => {
+                    return Err(invalid(
+                        "data line before a variableStep or fixedStep declaration",
+                    ));
+                }
+                Some(WigSection::VariableStep { chrom, span }) => {
+                    let (Some(value_str), None) = (fields.next(), fields.next()) else {
+                        return Err(invalid("expected two fields for variableStep"));
+                    };
+                    let start = parse_positive_u64(first, "the start isn't a positive integer")
+                        .map_err(invalid)?;
+                    let value: f64 = value_str
+                        .parse()
+                        .map_err(|_| invalid("the value isn't a number"))?;
+                    if !value.is_finite() {
+                        return Err(invalid("the value isn't finite"));
+                    }
+                    let end = start
+                        .checked_add(*span - 1)
+                        .ok_or_else(|| invalid("the interval overflows"))?;
+                    (chrom.as_str(), start, end, value)
+                }
+                Some(WigSection::FixedStep {
+                    chrom,
+                    next_start,
+                    step,
+                    span,
+                }) => {
+                    if fields.next().is_some() {
+                        return Err(invalid("expected one value for fixedStep"));
+                    }
+                    let value: f64 = first
+                        .parse()
+                        .map_err(|_| invalid("the value isn't a number"))?;
+                    if !value.is_finite() {
+                        return Err(invalid("the value isn't finite"));
+                    }
+                    let start = next_start.ok_or_else(|| invalid("the interval overflows"))?;
+                    let end = start
+                        .checked_add(*span - 1)
+                        .ok_or_else(|| invalid("the interval overflows"))?;
+                    *next_start = start.checked_add(*step);
+                    (chrom.as_str(), start, end, value)
+                }
+            };
+            if !columns.contains_key(chrom) {
+                contigs.push(chrom.to_owned());
+                columns.insert(chrom.to_owned(), SignalColumns::default());
+            }
+            columns
+                .get_mut(chrom)
+                .expect("inserted above")
+                .push_value(start, end, value);
+        }
+        let frames = columns
+            .into_iter()
+            .map(|(contig, columns)| Ok((contig, columns.into_frame(0)?)))
+            .collect::<Result<_, Error>>()?;
+        Ok(Self {
+            path: path.to_owned(),
+            contigs,
+            frames,
+        })
+    }
+
+    fn read_signal(
+        &self,
+        region: &Region,
+        contig_name: &str,
+        bases_per_row: u64,
+    ) -> Result<SignalTable, Error> {
+        read_signal_from_frames(&self.frames, region, contig_name, bases_per_row)
+    }
 }
 
 pub struct PlainBedGraph {
@@ -110,35 +397,7 @@ impl PlainBedGraph {
         contig_name: &str,
         bases_per_row: u64,
     ) -> Result<SignalTable, Error> {
-        let contig_index = region.contig_index();
-        let mut builder = SignalBuilder::new(bases_per_row);
-        let Some(frame) = self.frames.get(contig_name) else {
-            return builder.into_table(contig_index, (1, u64::MAX));
-        };
-        if let SignalBuilder::Raw(_) = builder {
-            let mut data = frame.clone();
-            data.with_column(Column::new(
-                SignalSchema::CONTIG_INDEX.into(),
-                vec![contig_index as u64; data.height()],
-            ))?;
-            return Ok(SignalTable::from_frame(
-                data,
-                contig_index,
-                (1, u64::MAX),
-                1,
-            ));
-        }
-        let starts = frame.column(SignalSchema::START)?.u64()?;
-        let ends = frame.column(SignalSchema::END)?.u64()?;
-        let values = frame.column(SignalSchema::MEAN)?.f64()?;
-        for ((start, end), value) in starts
-            .into_no_null_iter()
-            .zip(ends.into_no_null_iter())
-            .zip(values.into_no_null_iter())
-        {
-            builder.push(start, end, value);
-        }
-        builder.into_table(contig_index, (1, u64::MAX))
+        read_signal_from_frames(&self.frames, region, contig_name, bases_per_row)
     }
 }
 
@@ -325,23 +584,31 @@ pub enum SignalRepositoryEnum {
     BigWig(BigWig),
     PlainBedGraph(PlainBedGraph),
     IndexedBedGraph(IndexedBedGraph),
+    PlainWig(PlainWig),
 }
 
 impl SignalRepositoryEnum {
     pub fn new(path: &str) -> Result<Self, Error> {
         let lower = path.to_lowercase();
+        let is_bigwig = lower.ends_with(".bw") || lower.ends_with(".bigwig");
+        let is_wig = lower.ends_with(".wig") || lower.ends_with(".wiggle");
         if is_url(path) {
             return Err(Error::UnsupportedRemoteFormat {
                 url: path.to_owned(),
-                format: if lower.ends_with(".bw") || lower.ends_with(".bigwig") {
+                format: if is_bigwig {
                     "bigWig"
+                } else if is_wig {
+                    "wiggle"
                 } else {
                     "bedGraph"
                 },
             });
         }
-        if lower.ends_with(".bw") || lower.ends_with(".bigwig") {
+        if is_bigwig {
             return Ok(Self::BigWig(BigWig::open(path)?));
+        }
+        if is_wig {
+            return Ok(Self::PlainWig(PlainWig::open(path)?));
         }
         if lower.ends_with(".gz")
             && let Some(index) = read_local_tabix_or_csi_index(path)?
@@ -356,6 +623,7 @@ impl SignalRepositoryEnum {
             Self::BigWig(file) => &file.path,
             Self::PlainBedGraph(file) => &file.path,
             Self::IndexedBedGraph(file) => &file.path,
+            Self::PlainWig(file) => &file.path,
         }
     }
 
@@ -377,14 +645,19 @@ impl SignalRepositoryEnum {
                 .iter()
                 .map(|name| (name.clone(), None))
                 .collect(),
+            Self::PlainWig(file) => file
+                .contigs
+                .iter()
+                .map(|name| (name.clone(), None))
+                .collect(),
         }
     }
 
     pub fn bases_per_row(&self, bases_per_column: u64) -> u64 {
         match self {
             Self::BigWig(file) => file.bases_per_row(bases_per_column),
-            Self::PlainBedGraph(_) | Self::IndexedBedGraph(_) => {
-                bedgraph_bases_per_row(bases_per_column)
+            Self::PlainBedGraph(_) | Self::IndexedBedGraph(_) | Self::PlainWig(_) => {
+                signal_bases_per_row(bases_per_column)
             }
         }
     }
@@ -407,6 +680,7 @@ impl SignalRepositoryEnum {
             Self::BigWig(file) => file.read_signal(region, name, bases_per_row),
             Self::PlainBedGraph(file) => file.read_signal(region, name, bases_per_row),
             Self::IndexedBedGraph(file) => file.read_signal(region, name, bases_per_row),
+            Self::PlainWig(file) => file.read_signal(region, name, bases_per_row),
         }
     }
 }

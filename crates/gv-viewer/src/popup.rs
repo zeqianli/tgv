@@ -113,12 +113,13 @@ impl TextPopup {
         contig_index: usize,
         left: u64,
         right: u64,
-        y: u64,
+        y: Option<u64>,
     ) -> Result<Self, crate::Error> {
-        let frame = filter_rows(
-            state.variants[index].query(contig_index, left, right)?,
-            y..y + 1,
-        )?;
+        let frame = state.variants[index].query(contig_index, left, right)?;
+        let frame = match y {
+            Some(y) => filter_rows(frame, y..y + 1)?,
+            None => frame,
+        };
         let contig = &state.contig_header.contigs[contig_index].name;
         let starts = frame.column(VariantSchema::START)?.u64()?;
         let references = frame.column(VariantSchema::REFERENCE)?.str()?;

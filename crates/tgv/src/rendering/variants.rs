@@ -2,7 +2,7 @@ use crate::layout::{AlignmentView, CellView, OnScreenCoordinate};
 use crate::rendering::colors::to_color;
 use crate::rendering::{colors::Palette, render_zoom_in_notice};
 use gv_core::variant::VariantTable;
-use gv_viewer::viewport::TrackView;
+use gv_viewer::viewport::{RowLayout, TrackView};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 
 pub fn render_variants(
@@ -18,7 +18,13 @@ pub fn render_variants(
         render_zoom_in_notice(area, buf, "variants");
         return Ok(());
     }
-    let rows = track_view.visible_rows(area.height as usize);
+    if area.height == 0 {
+        return Ok(());
+    }
+    let rows = match track_view.rows {
+        RowLayout::Collapsed => None,
+        RowLayout::Expanded => Some(track_view.visible_rows(area.height as usize)),
+    };
     let style = Style::default().bg(to_color(palette.VARIANT));
     for variant in variants.variants(
         region.contig_index(),
@@ -31,12 +37,11 @@ pub fn render_variants(
         if let Some((x, length)) =
             OnScreenCoordinate::onscreen_start_and_length(&onscreen_start, &onscreen_end, area)
         {
-            buf.set_string(
-                area.x + x,
-                area.y + (variant.y - rows.start) as u16,
-                " ".repeat(length as usize),
-                style,
-            );
+            let row_y = match &rows {
+                Some(rows) => area.y + (variant.y - rows.start) as u16,
+                None => area.y,
+            };
+            buf.set_string(area.x + x, row_y, " ".repeat(length as usize), style);
         }
     }
     Ok(())

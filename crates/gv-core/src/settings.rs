@@ -163,8 +163,16 @@ pub const BED_EXTENSIONS: [&str; 4] = [".bed", ".bed.gz", ".bb", ".bigbed"];
 
 /// Signal file extensions. bigWig files, and bgzipped bedGraph files with a `.tbi` or `.csi`
 /// index, are read by region.
-pub const SIGNAL_EXTENSIONS: [&str; 6] =
-    [".bw", ".bigwig", ".bedgraph", ".bedgraph.gz", ".bdg", ".bg"];
+pub const SIGNAL_EXTENSIONS: [&str; 8] = [
+    ".bw",
+    ".bigwig",
+    ".bedgraph",
+    ".bedgraph.gz",
+    ".bdg",
+    ".bg",
+    ".wig",
+    ".wiggle",
+];
 
 /// Classify input files and build the track paths.
 ///

@@ -205,11 +205,11 @@ pub fn describe_variants(
     contig_index: usize,
     left: u64,
     right: u64,
-    y: u64,
+    y: Option<u64>,
 ) -> Result<Vec<String>, crate::Error> {
     let contig = &state.contig_header.contigs[contig_index].name;
     state.variants[index]
-        .variants(contig_index, left, right, y..y + 1)?
+        .variants(contig_index, left, right, y.map(|y| y..y + 1))?
         .into_iter()
         .map(|variant| {
             let annotation = match hgvs {

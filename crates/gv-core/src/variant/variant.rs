@@ -3,7 +3,10 @@
 use crate::{
     error::Error,
     intervals::{IntervalSchema, IntervalTable, Region, query_interval_frame},
-    stacking::{STACKING_GAP, empty_with_rows, filter_rows, interval_depth, with_stacked_rows},
+    stacking::{
+        STACKING_GAP, empty_with_rows, filter_rows, interval_depth, interval_depth_in_region,
+        stack_intervals, with_stacked_rows,
+    },
     table_schema::{ColumnDoc, TableSchema},
 };
 use itertools::Itertools;
@@ -20,6 +23,7 @@ pub struct VariantTable {
     pub contig_index: usize,
     data_complete_left_bound: u64,
     data_complete_right_bound: u64,
+    stacking_gap: u64,
 }
 
 /// The ordered columns for VCF core fields.
@@ -109,6 +113,7 @@ impl Default for VariantTable {
             contig_index: 0,
             data_complete_left_bound: u64::MAX,
             data_complete_right_bound: 0,
+            stacking_gap: STACKING_GAP,
         }
     }
 }
@@ -123,6 +128,26 @@ impl VariantTable {
     /// Whether the table holds every record overlapping the region.
     pub fn depth(&self) -> Result<usize, Error> {
         interval_depth(&self.data)
+    }
+
+    pub fn depth_in_region(
+        &self,
+        contig_index: usize,
+        start: u64,
+        end: u64,
+    ) -> Result<usize, Error> {
+        interval_depth_in_region(&self.data, contig_index, start, end)
+    }
+
+    pub fn restack(&mut self, min_gap: u64) -> Result<bool, Error> {
+        if self.stacking_gap == min_gap {
+            return Ok(false);
+        }
+        let rows = stack_intervals(&self.data, min_gap)?;
+        self.data
+            .with_column(Column::new(IntervalSchema::Y.into(), rows))?;
+        self.stacking_gap = min_gap;
+        Ok(true)
     }
 
     pub fn has_complete_data(&self, region: &Region) -> bool {
@@ -246,6 +271,7 @@ impl VariantTable {
             contig_index,
             data_complete_left_bound: loaded_bounds.0,
             data_complete_right_bound: loaded_bounds.1,
+            stacking_gap: STACKING_GAP,
         })
     }
 
@@ -264,6 +290,7 @@ impl VariantTable {
             contig_index,
             data_complete_left_bound: 1,
             data_complete_right_bound: u64::MAX,
+            stacking_gap: STACKING_GAP,
         })
     }
 }
@@ -304,9 +331,13 @@ impl VariantTable {
         contig_index: usize,
         start: u64,
         end: u64,
-        rows: Range<u64>,
+        rows: Option<Range<u64>>,
     ) -> Result<Vec<Variant>, Error> {
-        let rows = filter_rows(self.query(contig_index, start, end)?, rows)?;
+        let frame = self.query(contig_index, start, end)?;
+        let rows = match rows {
+            Some(rows) => filter_rows(frame, rows)?,
+            None => frame,
+        };
         let starts = rows.column(VariantSchema::START)?.u64()?;
         let ends = rows.column(VariantSchema::END)?.u64()?;
         let ys = rows.column(IntervalSchema::Y)?.u64()?;
@@ -440,23 +471,21 @@ mod tests {
         #[case] expected: Vec<Variant>,
     ) {
         assert_eq!(
-            sample()
-                .variants(contig_index, start, end, 0..u64::MAX)
-                .unwrap(),
+            sample().variants(contig_index, start, end, None).unwrap(),
             expected
         );
     }
 
     #[test]
     fn variants_reject_a_zero_start() {
-        assert!(sample().variants(0, 0, 100, 0..u64::MAX).is_err());
+        assert!(sample().variants(0, 0, 100, None).is_err());
     }
 
     #[test]
     fn variants_report_a_missing_reference() {
         let table = table(vec![None], vec![alleles(&[Some("T")])]);
         assert!(matches!(
-            table.variants(0, 1, 1000, 0..u64::MAX),
+            table.variants(0, 1, 1000, None),
             Err(Error::NullValue {
                 column: VariantSchema::REFERENCE
             })
@@ -467,7 +496,7 @@ mod tests {
     fn variants_report_a_missing_alternate_allele() {
         let table = table(vec![Some("A")], vec![alleles(&[Some("T"), None])]);
         assert!(matches!(
-            table.variants(0, 1, 1000, 0..u64::MAX),
+            table.variants(0, 1, 1000, None),
             Err(Error::NullValue {
                 column: VariantSchema::ALTERNATE
             })

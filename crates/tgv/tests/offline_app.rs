@@ -181,6 +181,7 @@ async fn offline_sequence_updates_tracks_and_scenes() {
             &harness.app.viewer.dataset.view,
             &harness.app.viewer.hgvs,
             &harness.app.resolved_layout,
+            &harness.app.viewer.track_order,
             &harness.app.viewer.viewport,
             down,
         )
@@ -197,6 +198,7 @@ async fn offline_sequence_updates_tracks_and_scenes() {
             &harness.app.viewer.dataset.view,
             &harness.app.viewer.hgvs,
             &harness.app.resolved_layout,
+            &harness.app.viewer.track_order,
             &harness.app.viewer.viewport,
             drag,
         )

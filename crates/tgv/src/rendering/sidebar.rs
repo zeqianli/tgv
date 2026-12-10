@@ -92,13 +92,10 @@ pub fn render_sidebar(
                     );
                 }
             }
-            let label_style = match label.area_type {
-                AreaType::Coverage(id) | AreaType::Variant(id) | AreaType::Bed(id)
-                    if focus.target == FocusTarget::Track(id) =>
-                {
-                    sidebar_style.add_modifier(Modifier::BOLD)
-                }
-                _ => sidebar_style,
+            let label_style = if label.area_type.focus_target() == Some(focus.target) {
+                sidebar_style.add_modifier(Modifier::BOLD)
+            } else {
+                sidebar_style
             };
             let lines = wrap_sidebar_label(&label.name, area.width);
             let visible_lines = lines.len().min(area.height as usize);
@@ -135,11 +132,18 @@ pub fn render_sidebar(
                 _ => {}
             }
         }
+        let region = alignment_view.region(f64::from(layout.main_area.width));
         for (area, target) in &layout.sidebar_depths {
             buf.set_stringn(
                 area.x,
                 area.y,
-                depth_description(state, &layout.track_registry, alignment_view, *target)?,
+                depth_description(
+                    state,
+                    &layout.track_registry,
+                    alignment_view,
+                    &region,
+                    *target,
+                )?,
                 area.width as usize,
                 sidebar_style,
             );
@@ -177,17 +181,10 @@ pub fn render_sidebar(
             _ => to_color(pallete.FOCUS_NORMAL),
         };
         for (area_type, section) in &layout.sidebar_sections {
-            let dragging = mouse_state.reorder.is_some_and(|preview| {
-                area_type.focus_target() == Some(FocusTarget::Track(preview.track))
-            });
-            let focused = match (area_type, focus.target) {
-                (AreaType::Sequence | AreaType::GeneTrack, FocusTarget::Reference) => true,
-                (
-                    AreaType::Coverage(id) | AreaType::Variant(id) | AreaType::Bed(id),
-                    FocusTarget::Track(focused),
-                ) => *id == focused,
-                _ => false,
-            };
+            let dragging = mouse_state
+                .reorder()
+                .is_some_and(|preview| area_type.track_id() == Some(preview.track));
+            let focused = area_type.focus_target() == Some(focus.target);
             if dragging {
                 buf.set_style(
                     *section,

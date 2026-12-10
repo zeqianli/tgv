@@ -71,10 +71,12 @@ impl Frame {
                 (entry.id, label)
             })
             .collect();
+        let region = viewer.region();
         let track_rows = track_rows(
             &viewer.dataset.view,
             &viewer.dataset.tracks,
             &viewer.viewport,
+            &region,
         )
         .unwrap_or_else(|error| {
             log::warn!("Failed to count the rows of the tracks: {error}");

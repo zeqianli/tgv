@@ -176,6 +176,13 @@ pub enum Error {
         reason: &'static str,
     },
 
+    #[error("{path} has an invalid wiggle line ({reason}): {line:?}")]
+    InvalidWigLine {
+        path: String,
+        line: String,
+        reason: &'static str,
+    },
+
     #[error("{file} needs the reference sequence of {contig} to decode its records, but {reason}.")]
     CramReferenceUnavailable {
         file: String,

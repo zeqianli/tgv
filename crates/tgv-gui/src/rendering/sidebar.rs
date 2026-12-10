@@ -48,17 +48,10 @@ pub fn render_sidebar(
         _ => palette.FOCUS_NORMAL,
     };
     for (area_type, section) in &layout.sidebar_sections {
-        let dragging = mouse_state.reorder.is_some_and(|preview| {
-            area_type.focus_target() == Some(FocusTarget::Track(preview.track))
-        });
-        let focused = match (area_type, focus.target) {
-            (AreaType::Sequence | AreaType::GeneTrack, FocusTarget::Reference) => true,
-            (
-                AreaType::Coverage(id) | AreaType::Variant(id) | AreaType::Bed(id),
-                FocusTarget::Track(focused),
-            ) => *id == focused,
-            _ => false,
-        };
+        let dragging = mouse_state
+            .reorder()
+            .is_some_and(|preview| area_type.track_id() == Some(preview.track));
+        let focused = area_type.focus_target() == Some(focus.target);
         if dragging {
             fill_rect(
                 *section,
@@ -82,10 +75,7 @@ pub fn render_sidebar(
                 to_hsla(palette.HIGHLIGHT_COLOR),
                 window,
             );
-        } else if matches!(
-            area_type,
-            AreaType::Coverage(_) | AreaType::Variant(_) | AreaType::Bed(_)
-        ) {
+        } else if area_type.track_id().is_some() {
             fill_rect(
                 Rect::new(section.x, section.bottom() - 1.0, section.width, 1.0),
                 to_hsla(SEPARATOR),
@@ -96,12 +86,7 @@ pub fn render_sidebar(
 
     for label in &layout.sidebar_labels {
         let area = label.area;
-        let focused = match label.area_type {
-            AreaType::Coverage(id) | AreaType::Variant(id) | AreaType::Bed(id) => {
-                focus.target == FocusTarget::Track(id)
-            }
-            _ => false,
-        };
+        let focused = label.area_type.focus_target() == Some(focus.target);
         let name = fit(&label.name, width);
         if let AreaType::Coverage(id) = label.area_type {
             // An alignment's name goes at the top, its display options below, and its depth at
@@ -141,6 +126,7 @@ pub fn render_sidebar(
                             state,
                             &layout.track_registry,
                             &view.viewport,
+                            &view.region(&layout.main_area),
                             FocusTarget::Track(id),
                         )?,
                         width,
@@ -271,7 +257,13 @@ fn render_depth(
 ) -> Result<(), crate::Error> {
     TextContext::default()
         .text(&fit(
-            &depth_description(state, &layout.track_registry, &view.viewport, target)?,
+            &depth_description(
+                state,
+                &layout.track_registry,
+                &view.viewport,
+                &view.region(&layout.main_area),
+                target,
+            )?,
             width,
         ))
         .color(MUTED_TEXT)

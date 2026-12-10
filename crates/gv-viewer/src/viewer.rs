@@ -63,7 +63,7 @@ pub enum Effect {
     /// File tracks were added, removed, or reordered. The front end rebuilds its layout from
     /// `Viewer::track_order`, and forgets pointer state that names tracks.
     TracksChanged,
-    RowsChanged,
+    RowsChanged(FocusTarget),
     /// The scene changed, so pointer state from the old scene is stale.
     SceneChanged,
 }
@@ -1092,7 +1092,10 @@ impl<Z: Scale> Viewer<Z> {
                     } else {
                         log::debug!("Setting row layout: target={target:?} rows={rows:?}");
                         self.viewport.set_rows(target, rows);
-                        self.effects.push(Effect::RowsChanged);
+                        if rows == RowLayout::Expanded {
+                            self.restack_variants()?;
+                        }
+                        self.effects.push(Effect::RowsChanged(target));
                         render_events.push(RenderEvent::All);
                     }
                 }
@@ -1118,7 +1121,9 @@ impl<Z: Scale> Viewer<Z> {
                             contig_index,
                             left,
                             right,
-                            y,
+                            (self.viewport.tracks[&FocusTarget::Track(track)].rows
+                                == RowLayout::Expanded)
+                                .then_some(y),
                         )?,
                         RepositoryFileIndex::Bed(index) => TextPopup::bed_details(
                             &self.dataset.view,
@@ -1621,7 +1626,12 @@ impl<Z: Scale> Viewer<Z> {
         target: FocusTarget,
         scroll: gv_core::message::Scroll,
     ) -> Result<Vec<RenderEvent>, crate::Error> {
-        let depth = rows::depth(&self.dataset.view, &self.dataset.tracks, target)?;
+        let depth = rows::depth(
+            &self.dataset.view,
+            &self.dataset.tracks,
+            &self.region(),
+            target,
+        )?;
         let previous_top = self.viewport.top(target);
         self.viewport.scroll(target, scroll.clone(), depth);
         let top = self.viewport.top(target);
@@ -1767,6 +1777,7 @@ impl<Z: Scale> Viewer<Z> {
                 &mut self.dataset.repository,
             )
             .await?;
+        self.restack_variants()?;
 
         log::debug!(
             "Finished evaluating data loads: display_region={:?}",
@@ -1774,6 +1785,35 @@ impl<Z: Scale> Viewer<Z> {
         );
         if !self.dataset.view.variants.is_empty() {
             self.load_hgvs();
+        }
+        Ok(())
+    }
+
+    fn restack_variants(&mut self) -> Result<(), crate::Error> {
+        let gap = self.viewport.zoom.stacking_gap();
+        let region = self.region();
+        for entry in &self.dataset.tracks.entries {
+            let RepositoryFileIndex::Variant(index) = entry.repository_index else {
+                continue;
+            };
+            let target = FocusTarget::Track(entry.id);
+            if self.viewport.tracks[&target].rows != RowLayout::Expanded {
+                continue;
+            }
+            self.dataset.view.variants[index].restack(gap)?;
+            if self.viewport.tracks[&target].top > 0 {
+                let depth = self.dataset.view.variants[index].depth_in_region(
+                    region.contig_index(),
+                    region.start(),
+                    region.end(),
+                )?;
+                let view = self
+                    .viewport
+                    .tracks
+                    .get_mut(&target)
+                    .expect("track viewport exists");
+                view.top = view.top.min(depth.saturating_sub(1));
+            }
         }
         Ok(())
     }
