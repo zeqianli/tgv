@@ -195,6 +195,13 @@ pub enum Error {
     )]
     CramReferenceMismatch { file: String, contig: String },
 
+    #[error("Failed to open reference {reference}: {source}")]
+    ReferenceOpen {
+        reference: String,
+        #[source]
+        source: Box<Error>,
+    },
+
     #[error("Alignment Parse error")]
     AlignmentParseError(String),
 

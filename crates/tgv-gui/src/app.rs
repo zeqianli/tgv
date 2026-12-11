@@ -124,6 +124,9 @@ impl App {
         match event {
             WorkerEvent::Failed(error) => self.failure = Some(error),
             WorkerEvent::Frame(frame) => {
+                if self.settings.core.reference != frame.state.reference {
+                    self.settings.core.reference = frame.state.reference.clone();
+                }
                 if self.layout.is_none() {
                     self.layout = Some(MainLayout::new(
                         &self.settings,

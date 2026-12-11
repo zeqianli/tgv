@@ -61,6 +61,15 @@ impl Repository {
     }
 
     pub async fn new(settings: &Settings) -> Result<(Self, ContigHeader), Error> {
+        Self::open_reference(settings)
+            .await
+            .map_err(|source| Error::ReferenceOpen {
+                reference: settings.reference.to_string(),
+                source: Box::new(source),
+            })
+    }
+
+    async fn open_reference(settings: &Settings) -> Result<(Self, ContigHeader), Error> {
         let started = Instant::now();
         log::info!(
             "Initializing repository resources: reference={}",
