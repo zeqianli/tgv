@@ -1,3 +1,4 @@
+use crate::settings::invalid_reference_message;
 use gv_core::hgvs::HgvsStatus;
 use gv_core::prelude::*;
 use gv_session::{SessionSocket, ViewerKind};
@@ -125,7 +126,10 @@ pub struct WorkerHandle {
 
 impl WorkerHandle {
     /// Starts the worker on its own thread, and returns its handle and its events.
-    pub fn spawn(settings: Settings) -> (Self, UnboundedReceiver<WorkerEvent>) {
+    pub fn spawn(
+        settings: Settings,
+        startup_message: Option<String>,
+    ) -> (Self, UnboundedReceiver<WorkerEvent>) {
         let (sender, inbox) = unbounded_channel();
         let (events, receiver) = unbounded_channel();
         let thread = std::thread::Builder::new()
@@ -136,7 +140,7 @@ impl WorkerHandle {
                     .enable_all()
                     .build()
                     .expect("the worker starts a Tokio runtime");
-                runtime.block_on(run(settings, inbox, events));
+                runtime.block_on(run(settings, startup_message, inbox, events));
             })
             .expect("the worker thread starts");
         (
@@ -163,12 +167,61 @@ enum Input {
     Wake(Wake),
 }
 
+async fn open_viewer(
+    mut settings: Settings,
+    startup_message: Option<String>,
+) -> Result<Viewer<PixelScale>, gv_viewer::Error> {
+    match Viewer::<PixelScale>::new(settings.clone(), ViewerKind::Gui).await {
+        Ok(mut viewer) => {
+            if let Some(message) = startup_message {
+                viewer.dataset.view.messages = vec![message];
+            }
+            Ok(viewer)
+        }
+        Err(error)
+            if matches!(
+                error,
+                gv_viewer::Error::Core(gv_core::Error::ReferenceOpen { .. })
+            ) && !matches!(
+                settings.core.reference,
+                Reference::Hg38 | Reference::NoReference
+            ) =>
+        {
+            let invalid_reference = settings.core.reference.to_string();
+            log::warn!("Failed to open reference {invalid_reference}: {error}; defaulting to hg38");
+            settings.core.reference = Reference::Hg38;
+            match Viewer::<PixelScale>::new(settings, ViewerKind::Gui).await {
+                Ok(mut viewer) => {
+                    viewer.dataset.view.messages =
+                        vec![invalid_reference_message(&invalid_reference)];
+                    Ok(viewer)
+                }
+                Err(fallback_error) => {
+                    log::error!(
+                        "Failed to open fallback reference hg38 after {invalid_reference} failed: {fallback_error}"
+                    );
+                    if matches!(
+                        fallback_error,
+                        gv_viewer::Error::Core(gv_core::Error::ReferenceOpen { .. })
+                    ) {
+                        Err(error)
+                    } else {
+                        Err(fallback_error)
+                    }
+                }
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
 async fn run(
     settings: Settings,
+    startup_message: Option<String>,
     mut inbox: UnboundedReceiver<WorkerMessage>,
     events: UnboundedSender<WorkerEvent>,
 ) {
-    let mut viewer = match Viewer::<PixelScale>::new(settings, ViewerKind::Gui).await {
+    let mut viewer = match open_viewer(settings, startup_message).await {
         Ok(viewer) => viewer,
         Err(error) => {
             log::error!("Failed to open the dataset: {error}");
@@ -271,8 +324,17 @@ async fn apply(
             } else {
                 // The startup locus needs the track width, so it waits for the first layout.
                 viewer.width = width;
-                viewer.start().await?;
                 *started = true;
+                if let Err(error) = viewer.start().await {
+                    log::warn!("Error while applying initial actions: {error}");
+                    if viewer.dataset.view.messages.is_empty() {
+                        viewer.dataset.view.messages = vec![format!("{error}")];
+                    } else {
+                        viewer.dataset.view.messages.push(format!("{error}"));
+                    }
+                    viewer.self_correct()?;
+                    viewer.load_data().await?;
+                }
             }
         }
     }

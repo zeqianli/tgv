@@ -23,8 +23,7 @@ use clap::Parser;
 use gpui::{AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use gv_core::logging::{init_file_logging_with_level, timestamped_log_file_name};
 use gv_core::settings::expand_tilde;
-use gv_viewer::session::SessionFile;
-use settings::{Cli, Settings};
+use settings::{Cli, resolve_settings};
 use std::path::PathBuf;
 use worker::WorkerHandle;
 
@@ -40,21 +39,7 @@ pub fn run() -> Result<(), Error> {
     log::info!("Logging to {}", log_path.display());
 
     // Only touch session files when the user explicitly resumes a session.
-    let settings = match cli.viewer.resume_path() {
-        Some(path) => {
-            let mut settings = SessionFile::from_path(&path)
-                .and_then(Settings::try_from)
-                .map_err(|source| Error::ResumeSession {
-                    path: path.clone(),
-                    source,
-                })?;
-            log::info!("Resumed session from {}", path.display());
-            cli.viewer.apply_overrides(&mut settings)?;
-            settings.session_path = Some(path);
-            settings
-        }
-        None => Settings::try_from(cli)?,
-    };
+    let (settings, startup_message) = resolve_settings(cli)?;
     log::info!(
         "Settings are ready: session={:?} reference={} tracks={}",
         settings.session_path,
@@ -63,7 +48,7 @@ pub fn run() -> Result<(), Error> {
     );
 
     // The worker opens the dataset while the window starts.
-    let (worker, events) = WorkerHandle::spawn(settings.clone());
+    let (worker, events) = WorkerHandle::spawn(settings.clone(), startup_message);
     gpui_platform::application().run(move |cx| {
         let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
         let window = cx.open_window(

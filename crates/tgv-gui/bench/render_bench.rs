@@ -142,7 +142,7 @@ fn main() {
     let cx = TestAppContext::single();
     cx.background_executor.allow_parking();
     let started = Instant::now();
-    let (worker, events) = WorkerHandle::spawn(settings.clone());
+    let (worker, events) = WorkerHandle::spawn(settings.clone(), None);
     let mut cx = cx;
     let (app, cx) = cx.add_window_view(|_, cx| App::new(settings, worker, events, cx));
     cx.update(|window, cx| {
