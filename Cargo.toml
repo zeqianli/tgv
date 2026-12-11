@@ -66,3 +66,8 @@ codegen-units = 1 # Allows compiler to perform better optimization.
 lto = true # Enables link-time optimization.
 opt-level = 3 # Prioritizes small binary size. Use `3` if you prefer speed.
 strip = true # Ensures debug symbols are removed.
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
