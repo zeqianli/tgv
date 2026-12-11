@@ -38,7 +38,7 @@ toml = "1"
 shlex = "2"
 sqlx = { version = "0.9", default-features = false, features = ["mysql", "sqlite", "runtime-tokio", "tls-rustls-aws-lc-rs"] }
 strum = { version = "0.28", features = ["derive"] }
-thiserror = { version = "2" }
+thiserror = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "io-std", "fs"] }
 tokio-util = { version = "0.7", features = ["io", "compat"] }
@@ -47,10 +47,11 @@ unicode-width = "0.2"
 
 # local crates
 
-gv-core = { path = "crates/gv-core", version = "=0.5.0" }
-gv-mcp = { path = "crates/gv-mcp", version = "=0.5.0" }
-gv-session = { path = "crates/gv-session", version = "=0.5.0" }
-gv-viewer = { path = "crates/gv-viewer", version = "=0.5.0" }
+gv-core = { path = "crates/gv-core", version = "=0.6.0-rc1" }
+gv-mcp = { path = "crates/gv-mcp", version = "=0.6.0-rc1" }
+gv-session = { path = "crates/gv-session", version = "=0.6.0-rc1" }
+gv-viewer = { path = "crates/gv-viewer", version = "=0.6.0-rc1" }
+tgv-gui = { path = "crates/tgv-gui", version = "=0.6.0-rc1" }
 
 [profile.dev]
 # Full debug info for Polars and noodles makes each test binary about 2 GB, so linking

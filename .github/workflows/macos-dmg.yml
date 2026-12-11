@@ -1,0 +1,127 @@
+name: macOS DMG
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+jobs:
+  build-dmg:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download macOS release archive
+        uses: actions/download-artifact@v8
+        with:
+          pattern: artifacts-*
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Assemble TGV.app
+        id: meta
+        env:
+          PLAN: ${{ inputs.plan }}
+        run: |
+          set -euo pipefail
+          TAG=$(echo "$PLAN" | jq -r '.announcement_tag')
+          VERSION=$(echo "$PLAN" | jq -r '.releases[0].app_version')
+          BUNDLE_VERSION="${VERSION%%-*}"
+          DMG_NAME="TGV-${VERSION}-aarch64.dmg"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "dmg_name=${DMG_NAME}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p build/extract
+          tar -xJf dist-artifacts/tgv-aarch64-apple-darwin.tar.xz -C build/extract
+          GUI_BIN=$(find build/extract -type f -name tgv-gui | head -n 1)
+          test -n "$GUI_BIN"
+
+          mkdir -p build/TGV.app/Contents/MacOS build/TGV.app/Contents/Resources
+          cp "$GUI_BIN" build/TGV.app/Contents/MacOS/tgv-gui
+          chmod +x build/TGV.app/Contents/MacOS/tgv-gui
+          cp crates/tgv-gui/assets/macos/TGV.icns build/TGV.app/Contents/Resources/TGV.icns
+
+          sed \
+            -e "s|__SHORT_VERSION__|${VERSION}|g" \
+            -e "s|__BUNDLE_VERSION__|${BUNDLE_VERSION}|g" \
+            crates/tgv-gui/assets/macos/Info.plist > build/TGV.app/Contents/Info.plist
+
+      - name: Import signing certificate
+        env:
+          CODESIGN_CERTIFICATE: ${{ secrets.CODESIGN_CERTIFICATE }}
+          CODESIGN_CERTIFICATE_PASSWORD: ${{ secrets.CODESIGN_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(uuidgen)
+          P12_PATH="$RUNNER_TEMP/devid.p12"
+
+          echo -n "$CODESIGN_CERTIFICATE" | base64 --decode > "$P12_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$P12_PATH" -P "$CODESIGN_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+      - name: Sign TGV.app and create DMG
+        env:
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
+          DMG_NAME: ${{ steps.meta.outputs.dmg_name }}
+        run: |
+          set -euo pipefail
+          codesign --force --options runtime --timestamp --sign "$CODESIGN_IDENTITY" build/TGV.app/Contents/MacOS/tgv-gui
+          codesign --force --options runtime --timestamp --sign "$CODESIGN_IDENTITY" build/TGV.app
+          codesign --verify --deep --strict --verbose=2 build/TGV.app
+
+          mkdir -p build/dmg-root
+          ditto build/TGV.app build/dmg-root/TGV.app
+          ln -s /Applications build/dmg-root/Applications
+          hdiutil create -volname "TGV" -srcfolder build/dmg-root -ov -format UDZO "build/${DMG_NAME}"
+          codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "build/${DMG_NAME}"
+
+      - name: Notarize and staple DMG
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          DMG_NAME: ${{ steps.meta.outputs.dmg_name }}
+        run: |
+          set -euo pipefail
+          P8_PATH="$RUNNER_TEMP/AuthKey.p8"
+          echo -n "$APPLE_API_KEY_P8" | base64 --decode > "$P8_PATH"
+          chmod 600 "$P8_PATH"
+
+          xcrun notarytool submit "build/${DMG_NAME}" \
+            --key "$P8_PATH" \
+            --key-id "$APPLE_API_KEY_ID" \
+            --issuer "$APPLE_API_ISSUER_ID" \
+            --wait
+
+          xcrun stapler staple "build/${DMG_NAME}"
+          xcrun stapler validate "build/${DMG_NAME}"
+          spctl --assess --type open --context context:primary-signature -vv "build/${DMG_NAME}"
+
+      - name: Upload DMG to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          DMG_NAME: ${{ steps.meta.outputs.dmg_name }}
+        run: |
+          set -euo pipefail
+          (cd build && shasum -a 256 "${DMG_NAME}" > "${DMG_NAME}.sha256")
+          gh release upload "$TAG" "build/${DMG_NAME}" "build/${DMG_NAME}.sha256" --clobber
+
+      - name: Cleanup signing credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/AuthKey.p8"

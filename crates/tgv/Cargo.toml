@@ -1,6 +1,6 @@
 [package]
 name = "tgv"
-version = "0.5.0"
+version = "0.6.0-rc1"
 edition = "2024"
 description = "Explore genomes in the terminal. Light, blazing fast 🚀, vim-motion."
 license = "MIT"
@@ -9,6 +9,18 @@ homepage = "https://github.com/zeqianli/tgv"
 readme = "../../README.md"
 rust-version = "1.95"
 include = ["src/*", "!src/snapshots", "Cargo.toml"]
+
+[[bin]]
+name = "tgv"
+path = "src/main.rs"
+
+[[bin]]
+name = "tgv-gui"
+path = "src/bin/tgv-gui.rs"
+required-features = ["gui"]
+
+[features]
+gui = ["dep:tgv-gui"]
 
 [dependencies]
 clap.workspace = true
@@ -23,6 +35,7 @@ itertools.workspace = true
 libc.workspace = true
 log.workspace = true
 ratatui.workspace = true
+tgv-gui = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
 unicode-width.workspace = true
@@ -40,3 +53,6 @@ rstest = "0.25.0"
 serde_json.workspace = true
 shlex.workspace = true
 tempfile = "3"
+
+[package.metadata.dist]
+features = ["gui"]

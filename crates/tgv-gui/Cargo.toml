@@ -1,11 +1,12 @@
 [package]
 name = "tgv-gui"
-version = "0.5.0"
+version = "0.6.0-rc1"
 edition = "2024"
 description = "A graphical genome viewer with TGV's keys and layout."
 license = "MIT"
 repository = "https://github.com/zeqianli/tgv"
 homepage = "https://github.com/zeqianli/tgv"
+exclude = ["assets"]
 
 [[bin]]
 name = "tgv-gui"
@@ -36,3 +37,6 @@ harness = false
 # The bench drives the window headlessly through gpui's test platform.
 gpui = { workspace = true, features = ["test-support"] }
 rstest = "0.25.0"
+
+[package.metadata.dist]
+dist = false

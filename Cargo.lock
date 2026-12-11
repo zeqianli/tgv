@@ -3315,7 +3315,7 @@ dependencies = [
 
 [[package]]
 name = "gv-core"
-version = "0.5.0"
+version = "0.6.0-rc1"
 dependencies = [
  "async-compression",
  "async-trait",
@@ -3345,7 +3345,7 @@ dependencies = [
 
 [[package]]
 name = "gv-mcp"
-version = "0.5.0"
+version = "0.6.0-rc1"
 dependencies = [
  "gv-core",
  "gv-session",
@@ -3360,7 +3360,7 @@ dependencies = [
 
 [[package]]
 name = "gv-session"
-version = "0.5.0"
+version = "0.6.0-rc1"
 dependencies = [
  "gv-core",
  "log",
@@ -3375,7 +3375,7 @@ dependencies = [
 
 [[package]]
 name = "gv-viewer"
-version = "0.5.0"
+version = "0.6.0-rc1"
 dependencies = [
  "clap",
  "gv-core",
@@ -9418,7 +9418,7 @@ dependencies = [
 
 [[package]]
 name = "tgv"
-version = "0.5.0"
+version = "0.6.0-rc1"
 dependencies = [
  "clap",
  "crossterm",
@@ -9437,6 +9437,7 @@ dependencies = [
  "serde_json",
  "shlex",
  "tempfile",
+ "tgv-gui",
  "thiserror 2.0.21",
  "tokio",
  "unicode-width",
@@ -9444,7 +9445,7 @@ dependencies = [
 
 [[package]]
 name = "tgv-gui"
-version = "0.5.0"
+version = "0.6.0-rc1"
 dependencies = [
  "anyhow",
  "clap",
