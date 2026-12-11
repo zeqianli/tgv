@@ -166,7 +166,14 @@ impl TextContext {
             return Ok(0.0);
         }
         let line = self.shape(window);
-        line.paint(point(px(x), px(y)), px(line_height), window, cx)?;
+        line.paint(
+            point(px(x), px(y)),
+            px(line_height),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        )?;
         Ok(f32::from(line.width))
     }
 
@@ -262,7 +269,7 @@ pub fn render_main(
     context_menu: Option<&ContextMenu>,
     popup: Option<&TextPopup>,
     status: &Status,
-    drop_gap: Option<DropGap>,
+    drop_gap: Option<&DropGap>,
     palette: &Palette,
     window: &mut Window,
     cx: &mut App,
@@ -409,21 +416,8 @@ pub fn render_main(
             Ok(())
         })?;
     }
-    let reorder_gap = mouse_state.reorder.and_then(|preview| {
-        let target = preview.target?;
-        let name = frame
-            .track_labels
-            .get(&preview.track)
-            .map(|label| label.strip_prefix("● ").unwrap_or(label))
-            .unwrap_or("track");
-        Some(DropGap {
-            y: target.y,
-            alpha: 1.0,
-            label: format!("Move {name} here"),
-        })
-    });
-    if let Some(gap) = drop_gap.or(reorder_gap) {
-        render_drop_gap(layout, &gap, palette, window, cx)?;
+    if let Some(gap) = drop_gap {
+        render_drop_gap(layout, gap, palette, window, cx)?;
     }
 
     if let Some(menu) = context_menu {

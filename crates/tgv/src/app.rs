@@ -73,15 +73,15 @@ impl App {
 
 impl App {
     /// Main loop
-    pub async fn run<B: Backend>(
-        &mut self,
-        terminal: &mut Terminal<B>,
-    ) -> Result<(), crate::Error> {
+    pub async fn run<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> Result<(), crate::Error>
+    where
+        B::Error: Send + Sync + 'static,
+    {
         log::info!("Starting the app event loop");
         let mut resolve_result = Ok(());
         terminal
             .draw(|frame| resolve_result = self.resolve_layout(frame.area()))
-            .map_err(crate::Error::DrawTerminal)?;
+            .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
         resolve_result?;
 
         self.start().await?;
@@ -98,7 +98,7 @@ impl App {
                         let buffer = frame.buffer_mut();
                         render_result = self.render(buffer, &render_events);
                     })
-                    .map_err(crate::Error::DrawTerminal)?;
+                    .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
                 render_result?;
             }
             render_events.clear();
@@ -180,32 +180,29 @@ impl App {
 
                     Ok(Event::Key(key_event)) if key_event.kind == KeyEventKind::Press => {
                         self.mouse_state.last_hover = None;
-                        if self.popup.is_none()
-                            && self.context_menu.is_none()
-                            && key_event.code == event::KeyCode::Esc
+                        if self.popup.is_some() {
+                            self.handle(vec![UiAction::ClosePopup.into()]).await
+                        } else if self.context_menu.is_some() {
+                            // The menu is mouse-only. Escape closes it, and other keys wait.
+                            let actions = if key_event.code == event::KeyCode::Esc {
+                                vec![UiAction::CloseContextMenu.into()]
+                            } else {
+                                Vec::new()
+                            };
+                            self.handle(actions).await
+                        } else if key_event.code == event::KeyCode::Esc
                             && self.mouse_state.cancel_reorder()
                         {
                             Ok(vec![RenderEvent::All])
                         } else {
-                            let actions = if self.popup.is_some() {
-                                vec![UiAction::ClosePopup.into()]
-                            } else if self.context_menu.is_some() {
-                                // The menu is mouse-only. Escape closes it, and other keys wait.
-                                if key_event.code == event::KeyCode::Esc {
-                                    vec![UiAction::CloseContextMenu.into()]
-                                } else {
-                                    Vec::new()
-                                }
-                            } else {
-                                match key_from_event(*key_event) {
-                                    Some(key) => self
-                                        .viewer
-                                        .keyboard_state
-                                        .handle_key_event(key, &self.viewer.dataset.view)?,
-                                    None => Vec::new(),
-                                }
+                            let actions = match key_from_event(*key_event) {
+                                Some(key) => self
+                                    .viewer
+                                    .keyboard_state
+                                    .handle_key_event(key, &self.viewer.dataset.view)?,
+                                None => Vec::new(),
                             };
-                            self.handle(actions).await // TODO: this should not error out?
+                            self.handle(actions).await
                         }
                     }
 
@@ -224,20 +221,21 @@ impl App {
                     }
 
                     Ok(Event::Mouse(mouse_event)) if self.viewer.scene == Scene::Main => {
-                        let reorder_before = self.mouse_state.reorder;
+                        let reorder_before = self.mouse_state.reorder();
                         let actions = match &mut self.context_menu {
                             Some(menu) => menu.handle_mouse_event(*mouse_event),
                             None => self.mouse_state.handle_mouse_event(
                                 &self.viewer.dataset.view,
                                 &self.viewer.hgvs,
                                 &self.resolved_layout,
+                                &self.viewer.track_order,
                                 &self.viewer.viewport,
                                 *mouse_event,
                             )?,
                         };
 
                         let mut events = self.handle(actions).await?;
-                        if self.mouse_state.reorder != reorder_before {
+                        if self.mouse_state.reorder() != reorder_before {
                             events.push(RenderEvent::All);
                         }
                         Ok(events)
@@ -279,7 +277,10 @@ impl App {
         Ok(())
     }
 
-    fn suspend<B: Backend>(&self, terminal: &mut Terminal<B>) -> Result<(), crate::Error> {
+    fn suspend<B: Backend>(&self, terminal: &mut Terminal<B>) -> Result<(), crate::Error>
+    where
+        B::Error: Send + Sync + 'static,
+    {
         execute!(
             std::io::stdout(),
             PopKeyboardEnhancementFlags,
@@ -287,7 +288,9 @@ impl App {
             DisableBracketedPaste
         )?;
         ratatui::restore();
-        terminal.show_cursor().map_err(crate::Error::DrawTerminal)?;
+        terminal
+            .show_cursor()
+            .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
 
         if let Err(e) = std::process::Command::new("kill")
             .args(["-TSTP", &std::process::id().to_string()])
@@ -304,7 +307,9 @@ impl App {
             EnableBracketedPaste,
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
         )?;
-        terminal.clear().map_err(crate::Error::DrawTerminal)?;
+        terminal
+            .clear()
+            .map_err(|error| crate::Error::DrawTerminal(Box::new(error)))?;
         Ok(())
     }
 
@@ -317,10 +322,15 @@ impl App {
 
     /// Resolves the layout for a terminal size, and gives the viewer the new track width.
     pub fn resolve_layout(&mut self, terminal_area: Rect) -> Result<(), crate::Error> {
+        let region = self
+            .viewer
+            .viewport
+            .region(f64::from(self.layout.main_width(terminal_area)));
         let rows = rows::track_rows(
             &self.viewer.dataset.view,
             &self.viewer.dataset.tracks,
             &self.viewer.viewport,
+            &region,
         )?;
         self.resolved_layout =
             self.layout
@@ -449,7 +459,10 @@ impl App {
                     );
                     self.resolve_layout(self.resolved_layout.terminal_area)?;
                 }
-                Effect::RowsChanged => render_events.push(RenderEvent::All),
+                Effect::RowsChanged(target) => {
+                    self.layout.reset_track_height(target);
+                    render_events.push(RenderEvent::All);
+                }
                 Effect::SceneChanged => self.mouse_state = MouseState::default(),
             }
         }

@@ -2,7 +2,7 @@
 
 use crate::{
     error::Error,
-    intervals::{IntervalSchema, IntervalTable, Region},
+    intervals::{IntervalSchema, IntervalTable, Region, query_interval_frame},
     stacking::{STACKING_GAP, empty_with_rows, interval_depth, with_stacked_rows},
     table_schema::{ColumnDoc, TableSchema},
 };
@@ -31,25 +31,7 @@ impl Default for GeneTable {
 
 impl IntervalTable for GeneTable {
     fn query(&self, contig_index: usize, start: u64, end: u64) -> Result<DataFrame, Error> {
-        if start == 0 {
-            return Err(Error::ValueError(
-                "Interval queries require a positive start.".into(),
-            ));
-        }
-        if start > end {
-            return Ok(DataFrame::full_null(self.data.schema(), 0));
-        }
-        Ok(self
-            .data
-            .clone()
-            .lazy()
-            .filter(
-                col(GeneSchema::CONTIG_INDEX)
-                    .eq(lit(contig_index as u64))
-                    .and(col(GeneSchema::START).lt_eq(lit(end)))
-                    .and(col(GeneSchema::END).gt_eq(lit(start))),
-            )
-            .collect()?)
+        query_interval_frame(&self.data, contig_index, start, end)
     }
 }
 

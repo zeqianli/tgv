@@ -8,6 +8,7 @@ use crossterm::{
 };
 use gv_core::logging::{init_file_logging_with_level, timestamped_log_file_name};
 use gv_core::prelude::*;
+use gv_core::settings::expand_tilde;
 use gv_core::tracks::{UCSCDownloader, UcscDbTrackService};
 use gv_session::SessionSocket;
 use gv_viewer::session::SessionFile;
@@ -39,7 +40,7 @@ async fn main() -> Result<(), tgv::Error> {
             no_hgvs,
         }) => {
             log::info!("Starting download for reference {reference}");
-            let cache_dir = shellexpand::tilde(&cache_dir).to_string();
+            let cache_dir = expand_tilde(cache_dir).into_owned();
             let reference = reference.parse::<Reference>()?;
             let downloader = UCSCDownloader::new(reference.clone(), &cache_dir, (*source).into())?;
             downloader.download().await?;
@@ -158,7 +159,7 @@ fn restore_keyboard(enhanced: bool) {
 }
 
 fn default_log_file_path() -> PathBuf {
-    PathBuf::from(shellexpand::tilde("~/.tgv").as_ref()).join(timestamped_log_file_name())
+    PathBuf::from(expand_tilde("~/.tgv").as_ref()).join(timestamped_log_file_name())
 }
 
 fn print_common_genomes() -> Result<usize, tgv::Error> {

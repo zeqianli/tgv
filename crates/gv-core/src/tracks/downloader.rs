@@ -5,7 +5,7 @@ use bigtools::BigBedRead;
 use futures::TryStreamExt;
 use reqwest::{Client, Response, StatusCode};
 use sqlx::{
-    MySqlPool, Pool, Row,
+    AssertSqlSafe, MySqlPool, Pool, Row,
     mysql::MySqlPoolOptions,
     sqlite::{Sqlite, SqliteConnectOptions, SqlitePool, SqlitePoolOptions},
 };
@@ -493,7 +493,7 @@ impl UCSCDownloader {
             let fields = line.split(|byte| *byte == b'\t').collect::<Vec<_>>();
             validate_https_column_count(fields.len(), columns.len(), table_name, row_number)?;
 
-            let mut query = sqlx::query(&insert_sql);
+            let mut query = sqlx::query(AssertSqlSafe(insert_sql.as_str()));
             for ((column_name, column_type), field) in columns.iter().zip(fields) {
                 query = match parse_https_field(
                     field,
@@ -530,12 +530,14 @@ impl UCSCDownloader {
             .map(|(name, column_type)| format!("{name} {}", column_type.to_sqlite_type()))
             .collect::<Vec<_>>()
             .join(", ");
-        sqlx::query(&format!("DROP TABLE IF EXISTS {table_name}"))
+        sqlx::query(AssertSqlSafe(format!("DROP TABLE IF EXISTS {table_name}")))
             .execute(&mut **transaction)
             .await?;
-        sqlx::query(&format!("CREATE TABLE {table_name} ({column_definitions})"))
-            .execute(&mut **transaction)
-            .await?;
+        sqlx::query(AssertSqlSafe(format!(
+            "CREATE TABLE {table_name} ({column_definitions})"
+        )))
+        .execute(&mut **transaction)
+        .await?;
         Ok(())
     }
 
@@ -686,7 +688,9 @@ impl UCSCDownloader {
             table_name
         );
         let started = Instant::now();
-        let columns_info = sqlx::query(&columns_sql).fetch_all(mysql_pool).await?;
+        let columns_info = sqlx::query(AssertSqlSafe(columns_sql))
+            .fetch_all(mysql_pool)
+            .await?;
         log::info!(
             "Database query result: database=ucsc-mysql context=inspect table schema table={} rows={} elapsed_ms={}",
             table_name,
@@ -770,7 +774,7 @@ impl UCSCDownloader {
             table_name
         );
         let started = Instant::now();
-        sqlx::query(&drop_sql)
+        sqlx::query(AssertSqlSafe(drop_sql))
             .execute(&mut **sqlite_transaction)
             .await?;
         log::info!(
@@ -786,7 +790,7 @@ impl UCSCDownloader {
             table_name
         );
         let started = Instant::now();
-        sqlx::query(&create_sql)
+        sqlx::query(AssertSqlSafe(create_sql))
             .execute(&mut **sqlite_transaction)
             .await?;
         log::info!(
@@ -804,7 +808,9 @@ impl UCSCDownloader {
             table_name
         );
         let started = Instant::now();
-        let rows = sqlx::query(&query_sql).fetch_all(mysql_pool).await?;
+        let rows = sqlx::query(AssertSqlSafe(query_sql))
+            .fetch_all(mysql_pool)
+            .await?;
         log::info!(
             "Database query result: database=ucsc-mysql context=transfer table data table={} rows={} elapsed_ms={}",
             table_name,
@@ -832,7 +838,7 @@ impl UCSCDownloader {
 
         let started = Instant::now();
         for row in &rows {
-            let mut query = sqlx::query(&insert_sql);
+            let mut query = sqlx::query(AssertSqlSafe(insert_sql.as_str()));
             for col_name in &valid_columns {
                 // Bind values based on SQLite type
                 match column_types[col_name] {
@@ -1190,7 +1196,9 @@ impl BigBedConverter {
             bigbed_path
         );
         let started = Instant::now();
-        sqlx::query(&drop_sql).execute(sqlite_pool).await?;
+        sqlx::query(AssertSqlSafe(drop_sql))
+            .execute(sqlite_pool)
+            .await?;
         log::info!(
             "Database query result: database=local-sqlite context=reset BigBed table track={} path={} elapsed_ms={}",
             track_name,
@@ -1227,7 +1235,9 @@ impl BigBedConverter {
             bigbed_path
         );
         let started = Instant::now();
-        sqlx::query(&query_string).execute(sqlite_pool).await?;
+        sqlx::query(AssertSqlSafe(query_string))
+            .execute(sqlite_pool)
+            .await?;
         log::info!(
             "Database query result: database=local-sqlite context=create BigBed table track={} path={} elapsed_ms={}",
             track_name,
@@ -1292,8 +1302,8 @@ impl BigBedConverter {
                     )));
                 }
 
-                let mut query: sqlx::query::Query<'_, Sqlite, sqlx::sqlite::SqliteArguments<'_>> =
-                    sqlx::query(&insert_query_string);
+                let mut query: sqlx::query::Query<'_, Sqlite, sqlx::sqlite::SqliteArguments> =
+                    sqlx::query(AssertSqlSafe(insert_query_string.as_str()));
                 query = query
                     .bind(chromosome_name.clone())
                     .bind(interval.start as i64)

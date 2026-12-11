@@ -20,7 +20,7 @@
 use clap::Parser;
 use gpui::{
     Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta,
-    ScrollWheelEvent, TestAppContext, TouchPhase, VisualTestContext, point, px,
+    ScrollEvent, ScrollSource, TestAppContext, TouchPhase, VisualTestContext, point, px,
 };
 use gv_core::message::AlignmentDisplayOption;
 use gv_viewer::{
@@ -106,8 +106,8 @@ fn mouse_move(x: f32, y: f32, button: Option<MouseButton>) -> MouseMoveEvent {
     }
 }
 
-fn scroll(x: f32, y: f32, dx: f32, dy: f32, zoom: bool) -> ScrollWheelEvent {
-    ScrollWheelEvent {
+fn scroll(x: f32, y: f32, dx: f32, dy: f32, zoom: bool) -> ScrollEvent {
+    ScrollEvent {
         position: point(px(x), px(y)),
         delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
         modifiers: Modifiers {
@@ -115,6 +115,7 @@ fn scroll(x: f32, y: f32, dx: f32, dy: f32, zoom: bool) -> ScrollWheelEvent {
             ..Modifiers::default()
         },
         touch_phase: TouchPhase::Moved,
+        source: ScrollSource::default(),
     }
 }
 
@@ -144,7 +145,10 @@ fn main() {
     let (worker, events) = WorkerHandle::spawn(settings.clone());
     let mut cx = cx;
     let (app, cx) = cx.add_window_view(|_, cx| App::new(settings, worker, events, cx));
-    cx.update(|window, cx| window.focus(&app.read(cx).focus_handle));
+    cx.update(|window, cx| {
+        let focus = app.read(cx).focus_handle.clone();
+        window.focus(&focus, cx);
+    });
     let mut bench = Bench { app, cx };
     bench.settle();
     let area = bench.alignment_area();

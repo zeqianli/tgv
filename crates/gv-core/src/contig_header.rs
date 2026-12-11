@@ -185,14 +185,14 @@ pub enum ContigSource {
     Sequence,
     /// The gene annotation track of the reference.
     GeneTrack,
-    /// A track file: a BAM, VCF, or BED file.
+    /// A track file: a BAM, VCF, BED, or wig file.
     File(RepositoryFileIndex),
 }
 
 /// A collection of contigs. This helps relative contig movements.
 #[derive(Clone, Debug)]
 pub struct ContigHeader {
-    reference: Reference,
+    pub reference: Reference,
     pub contigs: Vec<Contig>,
 
     /// contig name / aliases -> index

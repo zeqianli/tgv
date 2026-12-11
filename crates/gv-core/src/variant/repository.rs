@@ -558,7 +558,10 @@ mod tests {
                 let mut writer = bgzf::io::Writer::new(File::create(&path).unwrap());
                 writer.write_all(text.as_bytes()).unwrap();
                 writer.finish().unwrap();
-                tabix::fs::write(format!("{path}.tbi"), &vcf::fs::index(&path).unwrap()).unwrap();
+                let vcf::Index::Tabix(index) = vcf::fs::index(&path).unwrap() else {
+                    panic!("a tabix index for a short contig");
+                };
+                tabix::fs::write(format!("{path}.tbi"), &index).unwrap();
                 path
             }
             Fixture::Bcf => {

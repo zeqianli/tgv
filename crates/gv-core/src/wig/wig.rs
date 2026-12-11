@@ -1,0 +1,244 @@
+use crate::{
+    error::Error,
+    intervals::{IntervalSchema, IntervalTable, Region, query_interval_frame},
+    table_schema::{ColumnDoc, TableSchema},
+};
+use polars::prelude::*;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug)]
+pub struct WigTable {
+    pub data: DataFrame,
+    pub contig_index: usize,
+    data_complete_left_bound: u64,
+    data_complete_right_bound: u64,
+    pub bases_per_row: u64,
+}
+
+pub struct WigSchema;
+
+impl WigSchema {
+    pub const CONTIG_INDEX: &'static str = IntervalSchema::CONTIG_INDEX;
+    pub const START: &'static str = IntervalSchema::START;
+    pub const END: &'static str = IntervalSchema::END;
+    pub const MEAN: &'static str = "mean";
+    pub const MIN: &'static str = "min";
+    pub const MAX: &'static str = "max";
+}
+
+impl TableSchema for WigSchema {
+    fn schema() -> SchemaRef {
+        let mut schema = Schema::with_capacity(6);
+        schema.insert(Self::CONTIG_INDEX.into(), DataType::UInt64);
+        schema.insert(Self::START.into(), DataType::UInt64);
+        schema.insert(Self::END.into(), DataType::UInt64);
+        schema.insert(Self::MEAN.into(), DataType::Float64);
+        schema.insert(Self::MIN.into(), DataType::Float64);
+        schema.insert(Self::MAX.into(), DataType::Float64);
+        Arc::new(schema)
+    }
+
+    fn column_docs() -> &'static [ColumnDoc] {
+        &[
+            ColumnDoc {
+                name: Self::START,
+                description: "The 1-based first position, converted from the 0-based start in bigWig and bedGraph files.",
+            },
+            ColumnDoc {
+                name: Self::END,
+                description: "The last position, inclusive.",
+            },
+            ColumnDoc {
+                name: Self::MEAN,
+                description: "The mean value over the covered bases of the interval. Equal to `min` and `max` for raw values.",
+            },
+            ColumnDoc {
+                name: Self::MIN,
+                description: "The smallest value in the interval.",
+            },
+            ColumnDoc {
+                name: Self::MAX,
+                description: "The largest value in the interval.",
+            },
+        ]
+    }
+}
+
+impl Default for WigTable {
+    fn default() -> Self {
+        Self {
+            data: WigSchema::empty(),
+            contig_index: 0,
+            data_complete_left_bound: u64::MAX,
+            data_complete_right_bound: 0,
+            bases_per_row: 1,
+        }
+    }
+}
+
+impl IntervalTable for WigTable {
+    fn query(&self, contig_index: usize, start: u64, end: u64) -> Result<DataFrame, Error> {
+        query_interval_frame(&self.data, contig_index, start, end)
+    }
+}
+
+impl WigTable {
+    pub fn has_complete_data(&self, region: &Region, bases_per_row: u64) -> bool {
+        region.contig_index() == self.contig_index
+            && region.start() >= self.data_complete_left_bound
+            && region.end() <= self.data_complete_right_bound
+            && bases_per_row == self.bases_per_row
+    }
+
+    pub(super) fn from_frame(
+        data: DataFrame,
+        contig_index: usize,
+        loaded_bounds: (u64, u64),
+        bases_per_row: u64,
+    ) -> Self {
+        Self {
+            data,
+            contig_index,
+            data_complete_left_bound: loaded_bounds.0,
+            data_complete_right_bound: loaded_bounds.1,
+            bases_per_row,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct WigColumns {
+    pub starts: Vec<u64>,
+    pub ends: Vec<u64>,
+    pub means: Vec<f64>,
+    pub mins: Vec<f64>,
+    pub maxes: Vec<f64>,
+}
+
+impl WigColumns {
+    pub fn push_value(&mut self, start: u64, end: u64, value: f64) {
+        self.push_summary(start, end, value, value, value);
+    }
+
+    pub fn push_summary(&mut self, start: u64, end: u64, mean: f64, min: f64, max: f64) {
+        self.starts.push(start);
+        self.ends.push(end);
+        self.means.push(mean);
+        self.mins.push(min);
+        self.maxes.push(max);
+    }
+
+    pub fn into_frame(self, contig_index: usize) -> Result<DataFrame, Error> {
+        let height = self.starts.len();
+        Ok(DataFrame::new(
+            height,
+            vec![
+                Column::new(
+                    WigSchema::CONTIG_INDEX.into(),
+                    vec![contig_index as u64; height],
+                ),
+                Column::new(WigSchema::START.into(), self.starts),
+                Column::new(WigSchema::END.into(), self.ends),
+                Column::new(WigSchema::MEAN.into(), self.means),
+                Column::new(WigSchema::MIN.into(), self.mins),
+                Column::new(WigSchema::MAX.into(), self.maxes),
+            ],
+        )?
+        .sort([WigSchema::START], SortMultipleOptions::default())?)
+    }
+
+    pub fn into_table(
+        self,
+        contig_index: usize,
+        loaded_bounds: (u64, u64),
+        bases_per_row: u64,
+    ) -> Result<WigTable, Error> {
+        Ok(WigTable::from_frame(
+            self.into_frame(contig_index)?,
+            contig_index,
+            loaded_bounds,
+            bases_per_row,
+        ))
+    }
+}
+
+pub(super) struct Bin {
+    covered: u64,
+    sum: f64,
+    min: f64,
+    max: f64,
+}
+
+pub(super) enum WigBuilder {
+    Raw(WigColumns),
+    Binned {
+        bases_per_row: u64,
+        bins: BTreeMap<u64, Bin>,
+    },
+}
+
+impl WigBuilder {
+    pub fn new(bases_per_row: u64) -> Self {
+        if bases_per_row <= 1 {
+            Self::Raw(WigColumns::default())
+        } else {
+            Self::Binned {
+                bases_per_row,
+                bins: BTreeMap::new(),
+            }
+        }
+    }
+
+    pub fn push(&mut self, start: u64, end: u64, value: f64) {
+        match self {
+            Self::Raw(columns) => columns.push_value(start, end, value),
+            Self::Binned {
+                bases_per_row,
+                bins,
+            } => {
+                for bin in (start - 1) / *bases_per_row..=(end - 1) / *bases_per_row {
+                    let bin_start = bin * *bases_per_row + 1;
+                    let bin_end = bin_start + *bases_per_row - 1;
+                    let covered = end.min(bin_end) - start.max(bin_start) + 1;
+                    let entry = bins.entry(bin).or_insert(Bin {
+                        covered: 0,
+                        sum: 0.0,
+                        min: value,
+                        max: value,
+                    });
+                    entry.covered += covered;
+                    entry.sum += value * covered as f64;
+                    entry.min = entry.min.min(value);
+                    entry.max = entry.max.max(value);
+                }
+            }
+        }
+    }
+
+    pub fn into_table(
+        self,
+        contig_index: usize,
+        loaded_bounds: (u64, u64),
+    ) -> Result<WigTable, Error> {
+        match self {
+            Self::Raw(columns) => columns.into_table(contig_index, loaded_bounds, 1),
+            Self::Binned {
+                bases_per_row,
+                bins,
+            } => {
+                let mut columns = WigColumns::default();
+                for (bin, summary) in bins {
+                    let start = bin * bases_per_row + 1;
+                    columns.push_summary(
+                        start,
+                        start + bases_per_row - 1,
+                        summary.sum / summary.covered as f64,
+                        summary.min,
+                        summary.max,
+                    );
+                }
+                columns.into_table(contig_index, loaded_bounds, bases_per_row)
+            }
+        }
+    }
+}

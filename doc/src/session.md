@@ -65,7 +65,7 @@ Other tracks, such as BCF (`.bcf`), `.vcf.bgz`, and bigBed (`.bb` and `.bigbed`)
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Local path to the file. BAM tracks can also use `s3://` URLs. |
-| `index` | string | no | BAM only. Local path to the index file. S3 BAM tracks can also use an `s3://` index URL. Inferred as `path + ".bai"` when absent. |
+| `index` | string | no | BAM and CRAM only. Local path to the index file. S3 BAM tracks can also use an `s3://` index URL. Inferred as `path + ".bai"` for BAM and `path + ".crai"` for CRAM when absent. |
 
 #### BAM-specific fields
 
@@ -75,9 +75,8 @@ No additional fields beyond the common ones.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `reference` | string | yes | Path to the FASTA file used to decode the CRAM. Separate from the viewer reference set by `genome`. |
-
-TGV reads the CRAM index from `path + ".crai"` and the FASTA index from `reference + ".fai"`. The `index` and `reference_index` fields are accepted but currently ignored for CRAM tracks.
+| `reference` | string | no | Path to the FASTA file used to decode the CRAM, separate from the viewer reference set by `genome`. When absent, the CRAM decodes with the viewer's reference, as on the command line. |
+| `reference_index` | string | no | Path to the `.fai` index of `reference`. Inferred as `reference + ".fai"` when absent. |
 
 ```toml
 version = 2

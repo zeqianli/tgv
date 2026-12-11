@@ -103,6 +103,13 @@ impl TrackRegistry {
             _ => Err(Error::StateError(format!("Track {id} is not a BED track."))),
         }
     }
+
+    pub fn wig_index(&self, id: TrackId) -> Result<usize, Error> {
+        match self.get(id).repository_index {
+            RepositoryFileIndex::Wig(index) => Ok(index),
+            _ => Err(Error::StateError(format!("Track {id} is not a wig track."))),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -122,6 +129,7 @@ mod tests {
                 }),
                 Variant(i) => FilePath::VariantPath(format!("{i}.vcf")),
                 Bed(i) => FilePath::BedPath(format!("{i}.bed")),
+                RepositoryFileIndex::Wig(i) => FilePath::WigPath(format!("{i}.bw")),
             };
             registry.push(index, file_path);
         }

@@ -7,6 +7,7 @@ use gv_core::{
     gene::{GeneSchema, GeneTable},
     prelude::*,
     variant::{VariantSchema, VariantTable},
+    wig::{WigSchema, WigTable},
 };
 use polars::prelude::*;
 use schemars::JsonSchema;
@@ -97,6 +98,12 @@ pub enum TrackSummary {
         overlapping_records: usize,
         truncated: bool,
         items: Vec<BedRecord>,
+    },
+    Wig {
+        track_id: TrackId,
+        overlapping_records: usize,
+        min: Option<f64>,
+        max: Option<f64>,
     },
 }
 
@@ -219,6 +226,21 @@ impl TrackSummary {
             overlapping_records: rows.height(),
             truncated: rows.height() > items.len(),
             items,
+        })
+    }
+
+    pub fn from_wig(
+        track_id: TrackId,
+        wig: &WigTable,
+        contig_index: usize,
+        region: &InspectInterval,
+    ) -> Result<Self, gv_core::Error> {
+        let rows = wig.query(contig_index, region.start, region.end)?;
+        Ok(Self::Wig {
+            track_id,
+            overlapping_records: rows.height(),
+            min: rows.column(WigSchema::MIN)?.f64()?.min(),
+            max: rows.column(WigSchema::MAX)?.f64()?.max(),
         })
     }
 }

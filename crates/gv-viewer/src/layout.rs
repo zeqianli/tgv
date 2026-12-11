@@ -130,6 +130,7 @@ impl AreaType {
                 }
                 RepositoryFileIndex::Variant(_) => areas.push(AreaType::Variant(id)),
                 RepositoryFileIndex::Bed(_) => areas.push(AreaType::Bed(id)),
+                RepositoryFileIndex::Wig(_) => {}
             }
             areas.push(AreaType::Divider(FocusTarget::Track(id)));
         }
@@ -152,14 +153,23 @@ impl AreaType {
 }
 
 impl AreaType {
-    pub fn focus_target(&self) -> Option<FocusTarget> {
+    pub fn track_id(&self) -> Option<TrackId> {
         match self {
             AreaType::Coverage(id)
             | AreaType::Alignment(id)
             | AreaType::Variant(id)
-            | AreaType::Bed(id) => Some(FocusTarget::Track(*id)),
-            AreaType::Sequence | AreaType::GeneTrack => Some(FocusTarget::Reference),
+            | AreaType::Bed(id) => Some(*id),
             _ => None,
+        }
+    }
+
+    pub fn focus_target(&self) -> Option<FocusTarget> {
+        if let Some(id) = self.track_id() {
+            Some(FocusTarget::Track(id))
+        } else if matches!(self, AreaType::Sequence | AreaType::GeneTrack) {
+            Some(FocusTarget::Reference)
+        } else {
+            None
         }
     }
 

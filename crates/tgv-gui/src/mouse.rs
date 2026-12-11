@@ -27,54 +27,71 @@ pub struct ReorderPreview {
     pub target: Option<ReorderTarget>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DragTarget {
-    Area(AreaType),
+#[derive(Clone, Copy, PartialEq)]
+enum DragState {
+    Area {
+        area: AreaType,
+        moved: bool,
+    },
     Divider(FocusTarget),
-    ReorderTrack(TrackId),
+    ReorderPending {
+        track: TrackId,
+        press_x: f32,
+        press_y: f32,
+    },
+    Reordering(ReorderPreview),
     Sidebar,
 }
 
 /// Mouse interaction state for the currently displayed layout.
 #[derive(Clone, Default)]
 pub struct MouseState {
-    drag_target: Option<DragTarget>,
-    press_x: f32,
-    press_y: f32,
+    drag: Option<DragState>,
     last_x: f32,
     last_y: f32,
-    dragged: bool,
     pub hovered_divider: Option<FocusTarget>,
-    pub reorder: Option<ReorderPreview>,
     /// Vertical scrolling that hasn't added up to a whole row yet.
     scroll_remainder: f32,
 }
 
 impl MouseState {
-    pub fn cancel_reorder(&mut self) -> bool {
-        let active = self.reorder.take().is_some()
-            || matches!(self.drag_target, Some(DragTarget::ReorderTrack(_)));
-        if matches!(self.drag_target, Some(DragTarget::ReorderTrack(_))) {
-            self.drag_target = None;
+    pub fn reorder(&self) -> Option<ReorderPreview> {
+        match self.drag {
+            Some(DragState::Reordering(preview)) => Some(preview),
+            _ => None,
         }
-        active
+    }
+
+    pub fn cancel_reorder(&mut self) -> bool {
+        if matches!(
+            self.drag,
+            Some(DragState::ReorderPending { .. } | DragState::Reordering(_))
+        ) {
+            self.drag = None;
+            true
+        } else {
+            false
+        }
     }
 
     pub fn is_divider_highlighted(&self, area_type: &AreaType) -> bool {
-        if matches!(self.drag_target, Some(DragTarget::ReorderTrack(_))) {
+        if matches!(
+            self.drag,
+            Some(DragState::ReorderPending { .. } | DragState::Reordering(_))
+        ) {
             return false;
         }
         match area_type {
             AreaType::Divider(target) => {
                 self.hovered_divider == Some(*target)
-                    || self.drag_target == Some(DragTarget::Divider(*target))
+                    || self.drag == Some(DragState::Divider(*target))
             }
             _ => false,
         }
     }
 
     pub fn is_sidebar_divider_highlighted(&self) -> bool {
-        self.drag_target == Some(DragTarget::Sidebar)
+        self.drag == Some(DragState::Sidebar)
     }
 
     /// The area type a hovered position stands for: a track area, or the first area of a
@@ -98,30 +115,38 @@ impl MouseState {
     ) -> Result<Vec<GuiAction>, crate::Error> {
         let mut actions = Vec::new();
         let hovered = layout.get_area_type_at_position(x, y);
-        self.press_x = x;
-        self.press_y = y;
         self.last_x = x;
         self.last_y = y;
-        self.drag_target =
-            matches!(hovered, HoveringAreaType::SidebarDivider).then_some(DragTarget::Sidebar);
-        self.dragged = false;
-        self.reorder = None;
         // Clicking a track or its sidebar section focuses it. Hovering doesn't, so the
         // pointer can't undo a focus chosen with the keyboard.
         if let Some(target) =
             Self::hovered_area(layout, hovered).and_then(|area| area.focus_target())
         {
             actions.push(Action::Input(InputAction::Focus(target)).into());
-            if matches!(hovered, HoveringAreaType::Sidebar(_))
-                && let FocusTarget::Track(id) = target
-                && frame.track_order.ids.len() >= 2
-            {
-                self.drag_target = Some(DragTarget::ReorderTrack(id));
-            }
         }
+        self.drag = if let Some(target) = divider_at(layout, hovered, y) {
+            Some(DragState::Divider(target))
+        } else {
+            match hovered {
+                HoveringAreaType::SidebarDivider => Some(DragState::Sidebar),
+                HoveringAreaType::Sidebar(index) => layout.sidebar_sections[index]
+                    .0
+                    .track_id()
+                    .filter(|_| frame.track_order.ids.len() >= 2)
+                    .map(|track| DragState::ReorderPending {
+                        track,
+                        press_x: x,
+                        press_y: y,
+                    }),
+                HoveringAreaType::Track(track_index) => Some(DragState::Area {
+                    area: layout.areas[track_index].0,
+                    moved: false,
+                }),
+                HoveringAreaType::None => None,
+            }
+        };
         if let HoveringAreaType::Track(track_index) = hovered {
             let (area, rect) = layout.areas[track_index];
-            self.drag_target = Some(DragTarget::Area(area));
             // The cytoband spans the whole contig, so a click there goes to that part of
             // the contig at the same zoom.
             let bar_width = rect.width - CYTOBAND_TEXT_RIGHT_SPACING;
@@ -149,9 +174,6 @@ impl MouseState {
                 actions.push(GuiAction::ZoomAround { factor: 2.0, x });
             }
         }
-        if let Some(target) = divider_at(layout, hovered, y) {
-            self.drag_target = Some(DragTarget::Divider(target));
-        }
         Ok(actions)
     }
 
@@ -162,7 +184,9 @@ impl MouseState {
         layout: &ResolvedMainLayout,
         view: &PixelView,
     ) -> Vec<GuiAction> {
-        self.cancel_reorder();
+        if self.cancel_reorder() {
+            return Vec::new();
+        }
         let mut actions = Vec::new();
         let hovered = layout.get_area_type_at_position(x, y);
         let target = match hovered {
@@ -212,63 +236,76 @@ impl MouseState {
         let hovered = layout.get_area_type_at_position(x, y);
         self.hovered_divider = divider_at(layout, hovered, y);
         if !left_pressed {
-            self.drag_target = None;
-            self.reorder = None;
-            self.dragged = false;
+            self.drag = None;
             actions.push(GuiAction::Hover(Self::describe(x, y, frame, layout, view)?));
             return Ok(actions);
         }
-        if (x, y) != (self.last_x, self.last_y) {
-            self.dragged = true;
-        }
-        if self.drag_target == Some(DragTarget::Sidebar) {
-            actions
-                .push(Action::from(UpdateLayoutAction::SetSidebarWidth(x.max(0.0) as u16)).into());
-        } else if let Some(DragTarget::Divider(target)) = self.drag_target {
-            let delta = (y - self.last_y).round() as i32;
-            if delta != 0 {
-                actions
-                    .push(Action::from(UpdateLayoutAction::ResizeTrack { target, delta }).into());
-            } else {
-                // Keep the fraction of a pixel for the next move.
-                return Ok(actions);
+        match self.drag {
+            Some(DragState::Sidebar) => {
+                actions.push(
+                    Action::from(UpdateLayoutAction::SetSidebarWidth(x.max(0.0) as u16)).into(),
+                );
             }
-        } else if let Some(DragTarget::ReorderTrack(track)) = self.drag_target {
-            if self.reorder.is_some()
-                || (x - self.press_x).hypot(y - self.press_y) >= REORDER_DRAG_THRESHOLD
-            {
-                self.reorder = Some(ReorderPreview {
+            Some(DragState::Divider(target)) => {
+                let delta = (y - self.last_y).round() as i32;
+                if delta != 0 {
+                    actions.push(
+                        Action::from(UpdateLayoutAction::ResizeTrack { target, delta }).into(),
+                    );
+                } else {
+                    // Keep the fraction of a pixel for the next move.
+                    return Ok(actions);
+                }
+            }
+            Some(DragState::ReorderPending {
+                track,
+                press_x,
+                press_y,
+            }) => {
+                if (x - press_x).hypot(y - press_y) >= REORDER_DRAG_THRESHOLD {
+                    self.drag = Some(DragState::Reordering(ReorderPreview {
+                        track,
+                        target: layout.reorder_target(y, &frame.track_order, track),
+                    }));
+                }
+            }
+            Some(DragState::Reordering(ReorderPreview { track, .. })) => {
+                self.drag = Some(DragState::Reordering(ReorderPreview {
                     track,
                     target: layout.reorder_target(y, &frame.track_order, track),
-                });
+                }));
             }
-        } else if let Some(DragTarget::Area(area)) = self.drag_target {
-            match area {
-                AreaType::Alignment(_)
-                | AreaType::Coverage(_)
-                | AreaType::Bed(_)
-                | AreaType::Variant(_)
-                | AreaType::GeneTrack => {
-                    actions.push(GuiAction::Pan {
-                        pixels: x - self.last_x,
-                    });
-                    // A drag keeps scrolling the track where it started, even if it crosses
-                    // into another.
-                    if let Some(target) = scroll_target(&area)
-                        && frame.viewport.tracks[&target].rows == RowLayout::Expanded
-                    {
-                        actions.extend(self.scroll_rows(
-                            target,
-                            row_height(&area),
-                            self.last_y - y,
-                        ));
+            Some(DragState::Area { area, moved }) => {
+                let moved = moved || (x, y) != (self.last_x, self.last_y);
+                self.drag = Some(DragState::Area { area, moved });
+                match area {
+                    AreaType::Alignment(_)
+                    | AreaType::Coverage(_)
+                    | AreaType::Bed(_)
+                    | AreaType::Variant(_)
+                    | AreaType::GeneTrack => {
+                        actions.push(GuiAction::Pan {
+                            pixels: x - self.last_x,
+                        });
+                        // A drag keeps scrolling the track where it started, even if it crosses
+                        // into another.
+                        if let Some(target) = scroll_target(&area)
+                            && frame.viewport.tracks[&target].rows == RowLayout::Expanded
+                        {
+                            actions.extend(self.scroll_rows(
+                                target,
+                                row_height(&area),
+                                self.last_y - y,
+                            ));
+                        }
                     }
+                    AreaType::Sequence | AreaType::Coordinate => actions.push(GuiAction::Pan {
+                        pixels: x - self.last_x,
+                    }),
+                    _ => {}
                 }
-                AreaType::Sequence | AreaType::Coordinate => actions.push(GuiAction::Pan {
-                    pixels: x - self.last_x,
-                }),
-                _ => {}
             }
+            None => {}
         }
         self.last_x = x;
         self.last_y = y;
@@ -284,55 +321,59 @@ impl MouseState {
         view: &PixelView,
     ) -> Result<Vec<GuiAction>, crate::Error> {
         let mut actions = Vec::new();
-        if let Some(DragTarget::ReorderTrack(track)) = self.drag_target {
-            if self.reorder.take().is_some()
-                && let Some(target) = layout.reorder_target(y, &frame.track_order, track)
-            {
-                actions.push(
-                    Action::Track(TrackAction::MoveTrack {
-                        track,
-                        position: target.destination,
-                    })
-                    .into(),
-                );
+        match self.drag.take() {
+            Some(DragState::Reordering(preview)) => {
+                if let Some(target) = layout.reorder_target(y, &frame.track_order, preview.track) {
+                    actions.push(
+                        Action::Track(TrackAction::MoveTrack {
+                            track: preview.track,
+                            position: target.destination,
+                        })
+                        .into(),
+                    );
+                }
             }
-            self.drag_target = None;
-            return Ok(actions);
+            // A click on a read, without dragging, shows its details.
+            Some(DragState::Area {
+                area: AreaType::Alignment(track),
+                moved: false,
+            }) => {
+                if let HoveringAreaType::Track(track_index) = layout.get_area_type_at_position(x, y)
+                    && let (AreaType::Alignment(id), area) = &layout.areas[track_index]
+                    && *id == track
+                    && let Some((_, read_id)) = read_at(frame, layout, view, track, area, x, y)?
+                {
+                    actions.push(
+                        Action::Interaction(InteractionAction::OpenReadDetails { track, read_id })
+                            .into(),
+                    );
+                }
+            }
+            Some(DragState::Area {
+                area: area_type @ (AreaType::Variant(track) | AreaType::Bed(track)),
+                moved: false,
+            }) => {
+                if let HoveringAreaType::Track(track_index) = layout.get_area_type_at_position(x, y)
+                    && let (current, area) = &layout.areas[track_index]
+                    && *current == area_type
+                    && let Some(row) =
+                        feature_row_at(view, &area_type, FocusTarget::Track(track), area, y)
+                {
+                    let (left, right) = view.bases_at(x, area);
+                    actions.push(
+                        Action::Interaction(InteractionAction::OpenFeatureDetails {
+                            track,
+                            contig_index: view.viewport.focus.contig_index,
+                            left,
+                            right,
+                            y: row,
+                        })
+                        .into(),
+                    );
+                }
+            }
+            _ => {}
         }
-        // A click on a read, without dragging, shows its details.
-        if !self.dragged
-            && let Some(DragTarget::Area(AreaType::Alignment(track))) = self.drag_target
-            && let HoveringAreaType::Track(track_index) = layout.get_area_type_at_position(x, y)
-            && let (AreaType::Alignment(id), area) = &layout.areas[track_index]
-            && *id == track
-            && let Some((_, read_id)) = read_at(frame, layout, view, track, area, x, y)?
-        {
-            actions.push(
-                Action::Interaction(InteractionAction::OpenReadDetails { track, read_id }).into(),
-            );
-        } else if !self.dragged
-            && let Some(DragTarget::Area(
-                area_type @ (AreaType::Variant(track) | AreaType::Bed(track)),
-            )) = self.drag_target
-            && let HoveringAreaType::Track(track_index) = layout.get_area_type_at_position(x, y)
-            && let (current, area) = &layout.areas[track_index]
-            && *current == area_type
-            && let Some(row) = feature_row_at(view, &area_type, FocusTarget::Track(track), area, y)
-        {
-            let (left, right) = view.bases_at(x, area);
-            actions.push(
-                Action::Interaction(InteractionAction::OpenFeatureDetails {
-                    track,
-                    contig_index: view.viewport.focus.contig_index,
-                    left,
-                    right,
-                    y: row,
-                })
-                .into(),
-            );
-        }
-        self.reorder = None;
-        self.drag_target = None;
         Ok(actions)
     }
 
@@ -435,7 +476,8 @@ impl MouseState {
             }
             AreaType::Variant(id) => {
                 let index = layout.track_registry.variant_index(*id)?;
-                match feature_row_at(view, area_type, FocusTarget::Track(*id), area, y) {
+                let target = FocusTarget::Track(*id);
+                match feature_row_at(view, area_type, target, area, y) {
                     Some(row) => hover::describe_variants(
                         state,
                         &frame.hgvs,
@@ -443,7 +485,7 @@ impl MouseState {
                         contig_index,
                         left,
                         right,
-                        row,
+                        (view.viewport.tracks[&target].rows == RowLayout::Expanded).then_some(row),
                     )?,
                     None => Vec::new(),
                 }
@@ -635,14 +677,14 @@ mod tests {
             down,
             vec![Action::Input(InputAction::Focus(FocusTarget::Track(track))).into()]
         );
-        assert_eq!(mouse.reorder, None);
+        assert_eq!(mouse.reorder(), None);
 
         let moved = mouse
             .handle_mouse_move(40.0, end_y, true, &frame, &layout, &view)
             .unwrap();
         assert!(moved.is_empty());
         assert_eq!(
-            mouse.reorder,
+            mouse.reorder(),
             Some(ReorderPreview {
                 track,
                 target: Some(ReorderTarget {
@@ -666,7 +708,7 @@ mod tests {
                 .into()
             ]
         );
-        assert_eq!(mouse.reorder, None);
+        assert_eq!(mouse.reorder(), None);
     }
 
     #[test]
@@ -680,7 +722,7 @@ mod tests {
         mouse
             .handle_mouse_move(41.0, 37.0, true, &frame, &layout, &view)
             .unwrap();
-        assert_eq!(mouse.reorder, None);
+        assert_eq!(mouse.reorder(), None);
         let up = mouse
             .handle_mouse_up(41.0, 37.0, &frame, &layout, &view)
             .unwrap();
@@ -708,7 +750,7 @@ mod tests {
                 .into()
             ]
         );
-        assert_eq!(mouse.reorder, None);
+        assert_eq!(mouse.reorder(), None);
     }
 
     #[test]
@@ -722,11 +764,11 @@ mod tests {
         mouse
             .handle_mouse_move(40.0, 90.0, true, &frame, &layout, &view)
             .unwrap();
-        assert!(mouse.reorder.is_some());
+        assert!(mouse.reorder().is_some());
         mouse
             .handle_mouse_move(40.0, 90.0, false, &frame, &layout, &view)
             .unwrap();
-        assert_eq!(mouse.reorder, None);
+        assert_eq!(mouse.reorder(), None);
 
         mouse
             .handle_left_mouse_down(40.0, 35.0, 1, &frame, &layout, &view)
@@ -735,7 +777,7 @@ mod tests {
             .handle_mouse_move(40.0, 90.0, true, &frame, &layout, &view)
             .unwrap();
         assert!(mouse.cancel_reorder());
-        assert_eq!(mouse.reorder, None);
+        assert_eq!(mouse.reorder(), None);
         let up = mouse
             .handle_mouse_up(40.0, 90.0, &frame, &layout, &view)
             .unwrap();
@@ -747,7 +789,8 @@ mod tests {
         mouse
             .handle_mouse_move(40.0, 90.0, true, &frame, &layout, &view)
             .unwrap();
-        mouse.handle_right_mouse_down(40.0, 90.0, &layout, &view);
-        assert_eq!(mouse.reorder, None);
+        let right = mouse.handle_right_mouse_down(40.0, 90.0, &layout, &view);
+        assert!(right.is_empty());
+        assert_eq!(mouse.reorder(), None);
     }
 }

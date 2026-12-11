@@ -12,6 +12,11 @@ For example, `tgv -g hg38 -r chr20:88108 /data/simple.bam /data/simple.vcf /data
   - Local paths and `s3://` URLs are supported.
   - The index path is inferred as `<bam>.bai`. There is no separate CLI option for a custom index path.
   - For `s3://` BAMs, place the `.bai` object at the inferred path and configure S3 credentials in the environment.
+- CRAM (indexed and sorted). A `.crai` file is needed, at `<cram>.crai`. CRAM files must be local.
+  - tgv decodes CRAM records with its own reference: the `-g` FASTA or 2bit file, or the downloaded 2bit files of a UCSC genome such as `hg38`. Contig names are matched through the genome's aliases, so a CRAM that names `20` decodes against `chr20`.
+  - The reference must be the one the CRAM was made with. When a contig's sequence doesn't match, the error names the contig; pass the CRAM's own FASTA with `-g`. For example, a CRAM aligned to the GRCh38 analysis set decodes against `hg38` on most contigs, but needs its own FASTA for chr21 and chrY.
+  - Without a usable reference, only CRAMs with embedded references decode. Otherwise loading reads fails with an error that suggests `-g` or `tgv download`.
+  - A CRAM track in a [session file](./session.md) can name its own FASTA, separate from the viewer's reference.
 - Variant files: VCF (`.vcf`, `.vcf.gz`, and `.vcf.bgz`) and BCF (`.bcf`).
   - A bgzipped VCF with a `.tbi` or `.csi` index next to it, and a BCF with a `.csi` index, load by region, so large files such as gnomAD or ClinVar stay fast. A BCF without a `.csi` index is an error.
   - Other VCF files load whole the first time they're shown.
@@ -25,8 +30,7 @@ For example, `tgv -g hg38 -r chr20:88108 /data/simple.bam /data/simple.vcf /data
   - bigBed files in S3 aren't supported yet.
   - When a file can't be opened, the error names the URL that failed (the data file or its index) and gives S3's reason, such as a missing object or denied access.
 - Variant and BED tracks load at every zoom, so zooming far out on a large indexed file can be slow.
-- Custom FASTA and 2bit reference genomes are passed with `-g` / `--reference`, not as positional track files. FASTA references require a `.fai` index beside the FASTA file.
-- CRAM is not supported as a CLI input format. Configure CRAM tracks in a [session file](./session.md).
+- Custom FASTA (`.fa`, `.fasta`, and `.fna`) and 2bit reference genomes are passed with `-g` / `--reference`, not as positional track files. FASTA references require a `.fai` index beside the FASTA file.
 
 ## Command-line options
 

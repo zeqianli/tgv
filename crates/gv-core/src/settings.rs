@@ -5,7 +5,7 @@ use crate::{
     reference::Reference,
 };
 use clap::ValueEnum;
-use std::fmt;
+use std::{borrow::Cow, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq, ValueEnum, Default)]
 pub enum BackendType {
@@ -40,13 +40,23 @@ pub enum AlignmentPath {
         source: BamSource,
     },
 
-    /// CRAM file with its .crai index and the FASTA reference (plus .fai) needed for decoding.
+    /// CRAM file with its .crai index and the reference sequence that decodes it.
     Cram {
         path: String,
         crai: String,
-        fasta: String,
-        fai: String,
+        reference: CramReference,
     },
+}
+
+/// The reference sequence that decodes a CRAM file's records.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum CramReference {
+    /// An indexed FASTA file for this CRAM file, separate from the viewer's reference.
+    Fasta { path: String, index: String },
+
+    /// The viewer's reference: a `-g` FASTA or 2bit file, or the local 2bit files of a UCSC
+    /// genome. Contig names are matched through the contig header's aliases.
+    Genome,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -54,6 +64,7 @@ pub enum FilePath {
     AlignmentPath(AlignmentPath),
     VariantPath(String),
     BedPath(String),
+    WigPath(String),
     /// A BED track created in the viewer, which has no file until it is first written. The
     /// number makes its name, such as `untitled-1`.
     UntitledBed(u32),
@@ -66,7 +77,8 @@ impl FilePath {
             Self::AlignmentPath(AlignmentPath::Bam { path, .. })
             | Self::AlignmentPath(AlignmentPath::Cram { path, .. })
             | Self::VariantPath(path)
-            | Self::BedPath(path) => Some(path),
+            | Self::BedPath(path)
+            | Self::WigPath(path) => Some(path),
             Self::UntitledBed(_) => None,
         }
     }
@@ -94,6 +106,20 @@ pub fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+pub fn expand_tilde(path: &str) -> Cow<'_, str> {
+    if path != "~" && !path.starts_with("~/") && !path.starts_with("~\\") {
+        return Cow::Borrowed(path);
+    }
+    let home = std::env::var("HOME")
+        .ok()
+        .or_else(|| std::env::var("USERPROFILE").ok())
+        .filter(|value| !value.is_empty());
+    match home {
+        Some(home) => Cow::Owned(format!("{home}{}", &path[1..])),
+        None => Cow::Borrowed(path),
+    }
+}
+
 /// Dataset settings: the reference and how to reach its services. The files a dataset shows
 /// are not settings; `TrackRegistry` records them.
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -118,12 +144,14 @@ impl Default for Settings {
             reference: Reference::default(),
             backend: BackendType::default(), // Default backend
             ucsc_host: UcscHost::default(),
-            cache_dir: shellexpand::tilde("~/.tgv").to_string(),
+            cache_dir: expand_tilde("~/.tgv").into_owned(),
             quality_encoding: QualityEncodingSetting::default(),
             min_mapq: 0,
         }
     }
 }
+
+pub const FASTA_EXTENSIONS: [&str; 6] = [".fa", ".fasta", ".fa.gz", ".fasta.gz", ".fna", ".fna.gz"];
 
 /// Variant file extensions. Bgzipped VCF files with a `.tbi` or `.csi` index, and BCF files
 /// with a `.csi` index, are read by region.
@@ -133,67 +161,71 @@ pub const VARIANT_EXTENSIONS: [&str; 4] = [".vcf", ".vcf.gz", ".vcf.bgz", ".bcf"
 /// are read by region.
 pub const BED_EXTENSIONS: [&str; 4] = [".bed", ".bed.gz", ".bb", ".bigbed"];
 
+/// Wig file extensions. bigWig files, and bgzipped bedGraph files with a `.tbi` or `.csi`
+/// index, are read by region.
+pub const WIG_EXTENSIONS: [&str; 8] = [
+    ".bw",
+    ".bigwig",
+    ".bedgraph",
+    ".bedgraph.gz",
+    ".bdg",
+    ".bg",
+    ".wig",
+    ".wiggle",
+];
+
 /// Classify input files and build the track paths.
 ///
 /// Returns file paths in the same order as the input paths.
 pub fn classify_and_build_tracks(files: &[String]) -> Result<Vec<FilePath>, Error> {
-    for file in files {
-        let lower = file.to_lowercase();
-        if lower.ends_with(".fa")
-            || lower.ends_with(".fasta")
-            || lower.ends_with(".fa.gz")
-            || lower.ends_with(".fasta.gz")
-        {
-            return Err(Error::CliError(
-                "FASTA reference files must be passed with -g/--reference, not as positional input files.".to_string(),
-            ));
-        } else if lower.ends_with(".cram") {
-            return Err(Error::CliError(
-                "CRAM format is not yet supported as a CLI input format.".to_string(),
-            ));
-        } else if !(lower.ends_with(".bam")
-            || VARIANT_EXTENSIONS
-                .iter()
-                .any(|extension| lower.ends_with(extension))
-            || BED_EXTENSIONS
-                .iter()
-                .any(|extension| lower.ends_with(extension)))
-        {
-            return Err(Error::CliError(format!(
-                "Unrecognized file format: {}. Supported track formats: .bam, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
-                file,
-                VARIANT_EXTENSIONS.join(", "),
-                BED_EXTENSIONS.join(", "),
-            )));
-        }
-    }
-
-    let mut file_paths = Vec::new();
-    for file in files {
-        let lower = file.to_lowercase();
-        if lower.ends_with(".bam") {
-            let index = format!("{file}.bai");
-            file_paths.push(FilePath::AlignmentPath(AlignmentPath::Bam {
-                path: file.clone(),
-                index,
-                source: if is_url(file.as_str()) {
-                    BamSource::S3
-                } else {
-                    BamSource::Local
-                },
-            }));
-        } else if VARIANT_EXTENSIONS
-            .iter()
-            .any(|extension| lower.ends_with(extension))
-        {
-            file_paths.push(FilePath::VariantPath(file.clone()));
-        } else if BED_EXTENSIONS
-            .iter()
-            .any(|extension| lower.ends_with(extension))
-        {
-            file_paths.push(FilePath::BedPath(file.clone()));
-        }
-    }
-
-    Ok(file_paths)
+    files
+        .iter()
+        .map(|file| {
+            let lower = file.to_lowercase();
+            let has_extension =
+                |extensions: &[&str]| extensions.iter().any(|ext| lower.ends_with(ext));
+            if has_extension(&FASTA_EXTENSIONS) {
+                Err(Error::CliError(
+                    "FASTA reference files must be passed with -g/--reference, not as positional input files."
+                        .to_string(),
+                ))
+            } else if lower.ends_with(".bam") {
+                Ok(FilePath::AlignmentPath(AlignmentPath::Bam {
+                    path: file.clone(),
+                    index: format!("{file}.bai"),
+                    source: if is_url(file) {
+                        BamSource::S3
+                    } else {
+                        BamSource::Local
+                    },
+                }))
+            } else if lower.ends_with(".cram") {
+                if is_url(file) {
+                    return Err(Error::UnsupportedRemoteFormat {
+                        url: file.clone(),
+                        format: "CRAM",
+                    });
+                }
+                Ok(FilePath::AlignmentPath(AlignmentPath::Cram {
+                    path: file.clone(),
+                    crai: format!("{file}.crai"),
+                    reference: CramReference::Genome,
+                }))
+            } else if has_extension(&VARIANT_EXTENSIONS) {
+                Ok(FilePath::VariantPath(file.clone()))
+            } else if has_extension(&BED_EXTENSIONS) {
+                Ok(FilePath::BedPath(file.clone()))
+            } else if has_extension(&WIG_EXTENSIONS) {
+                Ok(FilePath::WigPath(file.clone()))
+            } else {
+                Err(Error::CliError(format!(
+                    "Unrecognized file format: {}. Supported track formats: .bam, .cram, {}, {}, {}. Use -g for custom FASTA or 2bit reference genomes.",
+                    file,
+                    VARIANT_EXTENSIONS.join(", "),
+                    BED_EXTENSIONS.join(", "),
+                    WIG_EXTENSIONS.join(", "),
+                )))
+            }
+        })
+        .collect()
 }

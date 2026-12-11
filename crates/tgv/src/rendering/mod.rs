@@ -275,7 +275,7 @@ pub fn render_main(
         };
     }
 
-    if let Some(target) = mouse_state.reorder.and_then(|preview| preview.target)
+    if let Some(target) = mouse_state.reorder().and_then(|preview| preview.target)
         && target.y >= buf.area.top()
         && target.y < buf.area.bottom()
     {
@@ -319,10 +319,12 @@ pub fn render_zoom_in_notice(area: &Rect, buf: &mut Buffer, features: &str) {
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let message = format!("Zoom in to view {features}");
+    let y = area.y + area.height.saturating_sub(1) / 2;
     buf.set_stringn(
         area.x,
-        area.y,
-        format!("zoom in to view {features}"),
+        y,
+        &message,
         area.width as usize,
         Style::default().fg(Color::DarkGray),
     );

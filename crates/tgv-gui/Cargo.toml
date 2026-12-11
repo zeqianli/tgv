@@ -15,18 +15,13 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 gpui.workspace = true
+gpui_platform.workspace = true
 gv-core.workspace = true
 gv-session.workspace = true
 gv-viewer.workspace = true
 log.workspace = true
-shellexpand.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-
-# gpui 0.2.2 doesn't deliver trackpad pinches, so the window reads them from AppKit.
-[target.'cfg(target_os = "macos")'.dependencies]
-block.workspace = true
-objc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
@@ -41,7 +36,3 @@ harness = false
 # The bench drives the window headlessly through gpui's test platform.
 gpui = { workspace = true, features = ["test-support"] }
 rstest = "0.25.0"
-
-[lints.rust]
-# objc 0.2's `msg_send!` checks a `cargo-clippy` feature, which newer Rust reports as unknown.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }

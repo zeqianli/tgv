@@ -34,3 +34,4 @@ pub mod table_schema;
 pub mod track_registry;
 pub mod tracks;
 pub mod variant;
+pub mod wig;

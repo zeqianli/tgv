@@ -404,6 +404,7 @@ impl Dataset {
                 .repository
                 .open_file(
                     file_path,
+                    view_contigs,
                     self.settings.quality_encoding,
                     self.settings.min_mapq,
                 )
@@ -461,7 +462,9 @@ impl Dataset {
             RepositoryFileIndex::Bed(index) => {
                 self.repository.bed_repositories[index].is_modified()
             }
-            RepositoryFileIndex::Alignment(_) | RepositoryFileIndex::Variant(_) => false,
+            RepositoryFileIndex::Alignment(_)
+            | RepositoryFileIndex::Variant(_)
+            | RepositoryFileIndex::Wig(_) => false,
         }
     }
 
@@ -611,6 +614,7 @@ impl Dataset {
                     genes: true,
                     cytobands: false,
                     files: &files,
+                    bases_per_column: 1,
                     cache: CachePolicy::EXACT,
                 },
                 &mut self.repository,
@@ -686,6 +690,9 @@ impl Dataset {
                     contig_index,
                     &region,
                 )?,
+                RepositoryFileIndex::Wig(index) => {
+                    TrackSummary::from_wig(id, &self.query.wigs[index], contig_index, &region)?
+                }
             };
             track_summaries.push(summary);
         }
@@ -803,6 +810,7 @@ mod tests {
                     genes: true,
                     cytobands: false,
                     files: &files,
+                    bases_per_column: 1,
                     cache: CachePolicy::VIEWER,
                 },
                 &mut dataset.repository,

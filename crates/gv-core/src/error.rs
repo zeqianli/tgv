@@ -1,4 +1,4 @@
-use bigtools::{BBIReadError, BigBedReadOpenError};
+use bigtools::{BBIReadError, BigBedReadOpenError, BigWigReadOpenError, ZoomIntervalError};
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
@@ -146,6 +146,54 @@ pub enum Error {
 
     #[error("{file} needs an index: {index}")]
     MissingIndex { file: String, index: String },
+
+    #[error("Couldn't open the bigWig {path}: {source}")]
+    BigWigOpen {
+        path: String,
+        #[source]
+        source: BigWigReadOpenError,
+    },
+
+    #[error("Couldn't read the bigWig {path}: {source}")]
+    BigWigRead {
+        path: String,
+        #[source]
+        source: BBIReadError,
+    },
+
+    #[error("Couldn't read zoom level {reduction_level} of the bigWig {path}: {source}")]
+    BigWigZoom {
+        path: String,
+        reduction_level: u64,
+        #[source]
+        source: ZoomIntervalError,
+    },
+
+    #[error("{path} has an invalid bedGraph line ({reason}): {line:?}")]
+    InvalidBedGraphLine {
+        path: String,
+        line: String,
+        reason: &'static str,
+    },
+
+    #[error("{path} has an invalid wiggle line ({reason}): {line:?}")]
+    InvalidWigLine {
+        path: String,
+        line: String,
+        reason: &'static str,
+    },
+
+    #[error("{file} needs the reference sequence of {contig} to decode its records, but {reason}.")]
+    CramReferenceUnavailable {
+        file: String,
+        contig: String,
+        reason: crate::alignment::CramReferenceGap,
+    },
+
+    #[error(
+        "The reference sequence of {contig} doesn't match the one {file} was compressed with. Pass the FASTA it was aligned to with -g."
+    )]
+    CramReferenceMismatch { file: String, contig: String },
 
     #[error("Alignment Parse error")]
     AlignmentParseError(String),

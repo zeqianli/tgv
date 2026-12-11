@@ -77,6 +77,7 @@ pub enum TrackType {
     Alignment,
     Variant,
     Bed,
+    Wig,
 }
 
 impl From<RepositoryFileIndex> for TrackType {
@@ -86,6 +87,7 @@ impl From<RepositoryFileIndex> for TrackType {
             RepositoryFileIndex::Alignment(_) => Self::Alignment,
             RepositoryFileIndex::Variant(_) => Self::Variant,
             RepositoryFileIndex::Bed(_) => Self::Bed,
+            RepositoryFileIndex::Wig(_) => Self::Wig,
         }
     }
 }

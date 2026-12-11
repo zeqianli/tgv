@@ -19,6 +19,7 @@ use crate::{
     sequence::Sequence,
     settings::{FilePath, file_name},
     variant::VariantTable,
+    wig::{WigRepositoryEnum, WigTable},
 };
 use itertools::Itertools;
 use std::time::Instant;
@@ -33,6 +34,8 @@ pub struct LoadRequest<'a> {
     pub cytobands: bool,
     /// The file tracks to load.
     pub files: &'a [RepositoryFileIndex],
+    /// The bases one screen column covers, which selects the resolution of wig tracks.
+    pub bases_per_column: u64,
     /// How far loads extend beyond the region on a cache miss.
     pub cache: CachePolicy,
 }
@@ -106,6 +109,10 @@ pub struct State {
     /// Index always matches with the BED repository index.
     pub bed_intervals: Vec<BedTable>,
 
+    /// Wig track data for the loaded region.
+    /// Index always matches with the wig repository index.
+    pub wigs: Vec<WigTable>,
+
     pub track: GeneTable,
 
     pub cytobands: CytobandTable,
@@ -134,6 +141,7 @@ impl State {
             sequence: Sequence::default(),
             variants: Vec::new(),
             bed_intervals: Vec::new(),
+            wigs: Vec::new(),
             contig_header: contigs,
         })
     }
@@ -235,6 +243,7 @@ impl State {
             FilePath::AlignmentPath(_) => self.add_alignment_track(),
             FilePath::VariantPath(_) => self.add_variant_track(),
             FilePath::BedPath(_) | FilePath::UntitledBed(_) => self.add_bed_track(),
+            FilePath::WigPath(_) => self.wigs.push(WigTable::default()),
         }
     }
 
@@ -253,6 +262,9 @@ impl State {
             }
             RepositoryFileIndex::Bed(index) => {
                 self.bed_intervals.remove(index);
+            }
+            RepositoryFileIndex::Wig(index) => {
+                self.wigs.remove(index);
             }
         }
     }
@@ -489,6 +501,40 @@ impl State {
         Ok(self)
     }
 
+    pub async fn load_wig_data(
+        &mut self,
+        index: usize,
+        region: &Region,
+        bases_per_column: u64,
+        wig_repository: &mut WigRepositoryEnum,
+    ) -> Result<&mut Self, Error> {
+        let started = Instant::now();
+        let name = self
+            .contig_header
+            .try_get(region.contig_index())?
+            .file_name(RepositoryFileIndex::Wig(index));
+        let wig = wig_repository
+            .read_wig(region, name, bases_per_column)
+            .inspect_err(|e| {
+                log::warn!(
+                    "Failed to load wig data: track={} region={:?} elapsed_ms={} error={e}",
+                    index,
+                    region,
+                    started.elapsed().as_millis(),
+                )
+            })?;
+        log::debug!(
+            "Loaded wig data: track={} region={:?} bases_per_row={} rows={} elapsed_ms={}",
+            index,
+            region,
+            wig.bases_per_row,
+            wig.data.height(),
+            started.elapsed().as_millis(),
+        );
+        self.wigs[index] = wig;
+        Ok(self)
+    }
+
     /// Loads the requested data for a region, skipping data that is already complete there.
     ///
     /// On a cache miss, loads extend beyond the region according to the request's cache policy.
@@ -580,6 +626,21 @@ impl State {
                         index,
                         &cache_region,
                         &mut repository.bed_repositories[index],
+                    )
+                    .await?;
+                }
+                RepositoryFileIndex::Wig(index)
+                    if !self.wigs[index].has_complete_data(
+                        region,
+                        repository.wig_repositories[index].bases_per_row(request.bases_per_column),
+                    ) =>
+                {
+                    let cache_region = request.cache.track_region(region);
+                    self.load_wig_data(
+                        index,
+                        &cache_region,
+                        request.bases_per_column,
+                        &mut repository.wig_repositories[index],
                     )
                     .await?;
                 }
@@ -1070,6 +1131,11 @@ impl State {
                     "Alignment tracks have no feature boundaries.".to_string(),
                 ));
             }
+            RepositoryFileIndex::Wig(_) => {
+                return Err(Error::StateError(
+                    "Wig tracks have no feature boundaries.".to_string(),
+                ));
+            }
         };
         let contig_indexes: Vec<usize> = if forward {
             (focus.contig_index..self.contig_header.contigs.len()).collect()
@@ -1120,7 +1186,9 @@ impl State {
                             .await?
                             .data
                     }
-                    RepositoryFileIndex::Alignment(_) => unreachable!("checked above"),
+                    RepositoryFileIndex::Alignment(_) | RepositoryFileIndex::Wig(_) => {
+                        unreachable!("checked above")
+                    }
                 };
                 // Features that overlap the window can start or end outside it, where other
                 // features aren't read, so only boundaries inside the window count.

@@ -3,8 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferro_hgvs::data::projection::Projector;
-use ferro_hgvs::hgvs::location::GenomePos;
-use ferro_hgvs::hgvs::{GenomeInterval, NaEdit};
 use ferro_hgvs::liftover::ContigAliases;
 use ferro_hgvs::prepare::{PrepareConfig, prepare_references};
 use ferro_hgvs::reference::ReferenceProvider;
@@ -283,20 +281,7 @@ impl Engine {
             vec![alternate.to_ascii_uppercase()],
         )
         .with_genome_build(self.build);
-        let mut genomic = vcf_to_genomic_hgvs(&record, 0)?;
-        if let (Some(NaEdit::Insertion { .. }), Some(after)) = (
-            genomic.loc_edit.edit.inner(),
-            genomic
-                .loc_edit
-                .location
-                .start
-                .inner()
-                .map(|position| position.base)
-                .filter(|base| *base > 1),
-        ) {
-            genomic.loc_edit.location =
-                GenomeInterval::new(GenomePos::new(after - 1), GenomePos::new(after));
-        }
+        let genomic = vcf_to_genomic_hgvs(&record, 0)?;
         let variant = HgvsVariant::Genome(genomic);
         let reference_mismatch = self
             .provider

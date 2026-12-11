@@ -1,7 +1,7 @@
 use crate::table_schema::TableSchema;
 use crate::{contig_header::ContigHeader, error::Error};
 use noodles;
-use polars::prelude::{DataFrame, DataType, Schema, SchemaRef};
+use polars::prelude::{DataFrame, DataType, IntoLazy, Schema, SchemaRef, col, lit};
 use std::sync::Arc;
 
 pub struct IntervalSchema;
@@ -29,6 +29,41 @@ pub trait IntervalTable {
     fn query(&self, contig_index: usize, start: u64, end: u64) -> Result<DataFrame, Error>;
 }
 
+pub(crate) fn query_interval_frame(
+    data: &DataFrame,
+    contig_index: usize,
+    start: u64,
+    end: u64,
+) -> Result<DataFrame, Error> {
+    if start == 0 {
+        return Err(Error::ValueError(
+            "Interval queries require a positive start.".into(),
+        ));
+    }
+    if start > end {
+        return Ok(DataFrame::full_null(data.schema(), 0));
+    }
+    Ok(data
+        .clone()
+        .lazy()
+        .filter(
+            col(IntervalSchema::CONTIG_INDEX)
+                .eq(lit(contig_index as u64))
+                .and(col(IntervalSchema::START).lt_eq(lit(end)))
+                .and(col(IntervalSchema::END).gt_eq(lit(start))),
+        )
+        .collect()?)
+}
+
+pub(crate) fn is_ucsc_data_line(line: &str) -> bool {
+    let trimmed = line.trim_end();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return false;
+    }
+    let first_word = trimmed.split_whitespace().next().unwrap_or_default();
+    !matches!(first_word, "track" | "browser")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Region {
     pub focus: Focus,
@@ -36,12 +71,10 @@ pub struct Region {
 }
 
 impl Region {
-    /// 1-based and inclusive.
     pub fn start(&self) -> u64 {
         u64::max(1, self.focus.position.saturating_sub(self.half_width))
     }
 
-    /// 1-based and inclusive.
     pub fn end(&self) -> u64 {
         self.focus.position + self.half_width
     }
@@ -54,11 +87,21 @@ impl Region {
         self.half_width * 2 + 1
     }
 
-    /// Converts to a noodles region
     pub fn to_noodles_region(&self, contig_name: &str) -> Result<noodles::core::Region, Error> {
         let start = noodles::core::Position::try_from(self.start() as usize)?;
         let end = noodles::core::Position::try_from(self.end() as usize)?;
         Ok(noodles::core::Region::new(contig_name, start..=end))
+    }
+
+    pub fn to_zero_based_u32_bounds(&self) -> (u32, u32) {
+        (
+            u32::try_from(self.start() - 1).unwrap_or(u32::MAX),
+            u32::try_from(self.end()).unwrap_or(u32::MAX),
+        )
+    }
+
+    pub fn overlaps_zero_based(&self, start: u32, end: u32) -> bool {
+        u64::from(start) < self.end() && u64::from(end) >= self.start()
     }
 
     pub fn try_from_contig_names_and_bounds(
@@ -98,7 +141,7 @@ impl Region {
         Ok(Region {
             focus: Focus {
                 contig_index,
-                position: start + (end - start) / 2, // TODO: Thi
+                position: start + (end - start) / 2,
             },
             half_width: (end - start).div_ceil(2),
         })
@@ -108,7 +151,6 @@ impl Region {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Focus {
     pub contig_index: usize,
-
     pub position: u64,
 }
 

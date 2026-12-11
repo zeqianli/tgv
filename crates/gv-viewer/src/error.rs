@@ -47,9 +47,6 @@ pub enum Error {
     #[error("Invalid locus \"{0}\": expected \"contig:position\" or a gene name")]
     InvalidLocus(String),
 
-    #[error("CRAM track \"{path}\" requires a `reference` field in the session file")]
-    CramWithoutReference { path: String },
-
     #[error("Invalid genome \"{genome}\" in the session file: {source}")]
     InvalidGenome {
         genome: String,

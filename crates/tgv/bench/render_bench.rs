@@ -216,6 +216,7 @@ async fn main() {
                     &bench.app.viewer.dataset.view,
                     &bench.app.viewer.hgvs,
                     &bench.app.resolved_layout,
+                    &bench.app.viewer.track_order,
                     &bench.app.viewer.viewport,
                     event,
                 )

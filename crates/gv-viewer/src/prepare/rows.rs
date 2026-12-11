@@ -23,6 +23,7 @@ impl TrackRows {
 pub fn depth(
     state: &State,
     tracks: &TrackRegistry,
+    region: &Region,
     target: FocusTarget,
 ) -> Result<usize, crate::Error> {
     Ok(match target {
@@ -32,8 +33,13 @@ pub fn depth(
                 Some(paired) => paired.depth()?,
                 None => state.alignments[index].depth()?,
             },
-            RepositoryFileIndex::Variant(index) => state.variants[index].depth()?,
+            RepositoryFileIndex::Variant(index) => state.variants[index].depth_in_region(
+                region.contig_index(),
+                region.start(),
+                region.end(),
+            )?,
             RepositoryFileIndex::Bed(index) => state.bed_intervals[index].depth()?,
+            RepositoryFileIndex::Wig(_) => 0,
         },
     })
 }
@@ -42,6 +48,7 @@ pub fn track_rows<Z: Scale>(
     state: &State,
     tracks: &TrackRegistry,
     viewport: &Viewport<Z>,
+    region: &Region,
 ) -> Result<HashMap<FocusTarget, TrackRows>, crate::Error> {
     viewport
         .tracks
@@ -51,7 +58,7 @@ pub fn track_rows<Z: Scale>(
                 target,
                 TrackRows {
                     layout: view.rows,
-                    depth: depth(state, tracks, target)?,
+                    depth: depth(state, tracks, region, target)?,
                 },
             ))
         })

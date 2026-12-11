@@ -15,9 +15,10 @@ pub fn depth_description<Z: Scale>(
     state: &State,
     tracks: &TrackRegistry,
     viewport: &Viewport<Z>,
+    region: &Region,
     target: FocusTarget,
 ) -> Result<String, crate::Error> {
-    let depth = rows::depth(state, tracks, target)?;
+    let depth = rows::depth(state, tracks, region, target)?;
     Ok(if depth == 0 {
         "0% (0 / 0)".to_string()
     } else {

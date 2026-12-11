@@ -7,7 +7,9 @@ use gv_core::{
     repository::RepositoryFileIndex,
     track_registry::TrackId,
 };
-use gv_session::{DatasetRequest, InspectInterval, NavigateRequest, QueryRequest};
+use gv_session::{
+    DatasetRequest, InspectInterval, InspectRequest, NavigateRequest, QueryRequest, TrackSummary,
+};
 use gv_viewer::{
     message::{Action, FocusTarget, InputAction, TrackAction, UpdateLayoutAction},
     session::SessionFile,
@@ -181,6 +183,7 @@ async fn offline_sequence_updates_tracks_and_scenes() {
             &harness.app.viewer.dataset.view,
             &harness.app.viewer.hgvs,
             &harness.app.resolved_layout,
+            &harness.app.viewer.track_order,
             &harness.app.viewer.viewport,
             down,
         )
@@ -197,6 +200,7 @@ async fn offline_sequence_updates_tracks_and_scenes() {
             &harness.app.viewer.dataset.view,
             &harness.app.viewer.hgvs,
             &harness.app.resolved_layout,
+            &harness.app.viewer.track_order,
             &harness.app.viewer.viewport,
             drag,
         )
@@ -608,5 +612,118 @@ async fn hgvs_search_reports_unsupported_reference() {
             .iter()
             .any(|message| message.contains("only available for hg38 and hg19"))
     );
+    harness.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plain_wig_loads_zooms_and_inspects_end_to_end() {
+    let args = offline_case_args(
+        Some("ucsc_example.wig"),
+        "--no-reference -r chr19:49306000 --offline",
+    );
+    let mut harness = AppHarness::from_args(&args).await.unwrap();
+
+    assert_eq!(harness.app.viewer.dataset.tracks.entries.len(), 1);
+    assert_eq!(
+        harness.app.viewer.dataset.tracks.entries[0].repository_index,
+        RepositoryFileIndex::Wig(0)
+    );
+    assert_eq!(harness.app.viewer.dataset.view.wigs[0].bases_per_row, 1);
+    assert_eq!(harness.app.viewer.dataset.view.wigs[0].data.height(), 19);
+
+    let session = harness.app.viewer.session.clone();
+
+    let tracks_query = harness
+        .agent(session.query(QueryRequest {
+            region: None,
+            sql: "SELECT type FROM tracks".to_owned(),
+            limit: None,
+        }))
+        .await
+        .unwrap();
+    assert_eq!(tracks_query.row_count, 1);
+    assert_eq!(tracks_query.rows[0][0], serde_json::json!("wig"));
+
+    let variable_step = harness
+        .agent(session.inspect(InspectRequest {
+            region: InspectInterval {
+                contig: "chr19".to_owned(),
+                start: 49_304_701,
+                end: 49_306_840,
+            },
+            tracks: None,
+        }))
+        .await
+        .unwrap();
+    assert!(matches!(
+        variable_step.summary.tracks.as_slice(),
+        [TrackSummary::Wig {
+            track_id: 0,
+            overlapping_records: 8,
+            min: Some(min),
+            max: Some(max),
+        }] if *min == 10.0 && *max == 20.0
+    ));
+
+    let fixed_step = harness
+        .agent(session.inspect(InspectRequest {
+            region: InspectInterval {
+                contig: "chr19".to_owned(),
+                start: 49_308_301,
+                end: 49_310_300,
+            },
+            tracks: None,
+        }))
+        .await
+        .unwrap();
+    assert!(matches!(
+        fixed_step.summary.tracks.as_slice(),
+        [TrackSummary::Wig {
+            track_id: 0,
+            overlapping_records: 7,
+            min: Some(min),
+            max: Some(max),
+        }] if *min == 100.0 && *max == 700.0
+    ));
+
+    let full = harness
+        .agent(session.inspect(InspectRequest {
+            region: InspectInterval {
+                contig: "chr19".to_owned(),
+                start: 49_304_200,
+                end: 49_310_700,
+            },
+            tracks: None,
+        }))
+        .await
+        .unwrap();
+    assert!(matches!(
+        full.summary.tracks.as_slice(),
+        [TrackSummary::Wig {
+            track_id: 0,
+            overlapping_records: 19,
+            min: Some(min),
+            max: Some(max),
+        }] if *min == 10.0 && *max == 1000.0
+    ));
+
+    harness
+        .handle(vec![
+            Action::Navigate(NavigationAction::Zoom(Zoom::Out(16))),
+            Action::Navigate(NavigationAction::Move(Movement::Position(49_308_000))),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(harness.app.viewer.dataset.view.wigs[0].bases_per_row, 16);
+    assert!(harness.app.viewer.dataset.view.wigs[0].data.height() > 0);
+    assert!(harness.app.viewer.dataset.view.messages.is_empty());
+
+    harness
+        .handle(vec![Action::Navigate(NavigationAction::Zoom(Zoom::In(16)))])
+        .await
+        .unwrap();
+    assert_eq!(harness.app.viewer.dataset.view.wigs[0].bases_per_row, 1);
+    assert_eq!(harness.app.viewer.dataset.view.wigs[0].data.height(), 19);
+
     harness.close().await.unwrap();
 }

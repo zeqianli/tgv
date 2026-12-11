@@ -716,6 +716,7 @@ impl TableSources<'_> {
                 RepositoryFileIndex::Alignment(_) => "alignment",
                 RepositoryFileIndex::Variant(_) => "variant",
                 RepositoryFileIndex::Bed(_) => "bed",
+                RepositoryFileIndex::Wig(_) => "wig",
             })
             .collect();
         let frame = DataFrame::new(

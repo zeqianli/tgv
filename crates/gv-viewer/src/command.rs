@@ -1,5 +1,8 @@
 use crate::message::{Action, NavigationAction, SessionAction, TrackAction};
-use gv_core::message::{AlignmentDisplayOption, Movement, Zoom};
+use gv_core::{
+    message::{AlignmentDisplayOption, Movement, Zoom},
+    settings::expand_tilde,
+};
 
 pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
     let input = input.trim();
@@ -12,7 +15,7 @@ pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
         _ => {}
     }
 
-    let expanded = |path: Option<String>| path.map(|path| shellexpand::tilde(&path).into_owned());
+    let expanded = |path: Option<String>| path.map(|path| expand_tilde(&path).into_owned());
     if let Some(message) = parse_session_command(input, "w", |path| {
         Action::Session(SessionAction::WriteTrack(expanded(path)))
     }) {
@@ -141,7 +144,7 @@ fn parse_open_command(input: &str) -> Option<Result<Action, crate::Error>> {
     Some(Ok(Action::Track(TrackAction::OpenFiles(
         paths
             .iter()
-            .map(|path| shellexpand::tilde(path).into_owned())
+            .map(|path| expand_tilde(path).into_owned())
             .collect(),
     ))))
 }

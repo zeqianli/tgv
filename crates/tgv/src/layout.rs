@@ -210,7 +210,6 @@ pub struct MainLayout {
     pub sidebar_width: u16,
     pub sidebar_visible: bool,
     pub track_registry: Arc<TrackRegistry>,
-    pub track_order: TrackOrder,
 }
 
 impl MainLayout {
@@ -232,7 +231,6 @@ impl MainLayout {
             sidebar_width: Self::SIDEBAR_DEFAULT_WIDTH,
             sidebar_visible: true,
             track_registry,
-            track_order: track_order.clone(),
         }
     }
 
@@ -258,7 +256,6 @@ impl MainLayout {
             .collect();
         self.tracks = rebuilt.tracks;
         self.track_registry = rebuilt.track_registry;
-        self.track_order = rebuilt.track_order;
     }
 
     pub fn toggle_sidebar(&mut self) {
@@ -327,6 +324,30 @@ impl MainLayout {
                 self.track_heights[position] = Some(heights[position] as u16);
             }
         }
+    }
+
+    pub fn reset_track_height(&mut self, target: FocusTarget) {
+        if let Some(index) = self
+            .tracks
+            .iter()
+            .position(|area| area.rows_target() == Some(target))
+        {
+            self.track_heights[index] = None;
+        }
+    }
+
+    pub fn main_width(&self, terminal_area: Rect) -> u16 {
+        let sidebar_width =
+            if self.sidebar_visible && terminal_area.width >= Self::SIDEBAR_MIN_WIDTH + 2 {
+                self.sidebar_width
+                    .clamp(Self::SIDEBAR_MIN_WIDTH, terminal_area.width - 2)
+            } else {
+                0
+            };
+        let divider_width = u16::from(sidebar_width > 0);
+        terminal_area
+            .width
+            .saturating_sub(sidebar_width + divider_width)
     }
 
     /// Resolve the requested layout within the terminal area.
@@ -601,7 +622,6 @@ impl MainLayout {
             sidebar_labels,
             sidebar_depths,
             track_registry: Arc::clone(&self.track_registry),
-            track_order: self.track_order.clone(),
         }
     }
 }
@@ -631,7 +651,6 @@ pub struct ResolvedMainLayout {
     pub sidebar_labels: Vec<SidebarLabel>,
     pub sidebar_depths: Vec<(Rect, FocusTarget)>,
     pub track_registry: Arc<TrackRegistry>,
-    pub track_order: TrackOrder,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -678,35 +697,35 @@ impl ResolvedMainLayout {
         }
     }
 
-    pub fn file_track_spans(&self) -> Vec<(TrackId, u16, u16)> {
-        let mut spans: Vec<(TrackId, u16, u16)> = Vec::new();
+    pub fn reorder_target(
+        &self,
+        y: u16,
+        track_order: &TrackOrder,
+        track: TrackId,
+    ) -> Option<ReorderTarget> {
+        let mut spans: Vec<(usize, TrackId, u16, u16)> = Vec::new();
         for &(area, rect) in &self.areas {
-            let id = match area {
-                AreaType::Coverage(id)
-                | AreaType::Alignment(id)
-                | AreaType::Variant(id)
-                | AreaType::Bed(id) => id,
-                _ => continue,
+            let Some(id) = area.track_id() else {
+                continue;
             };
             match spans.last_mut() {
-                Some((last_id, top, bottom)) if *last_id == id => {
+                Some((_, last_id, top, bottom)) if *last_id == id => {
                     *top = (*top).min(rect.y);
                     *bottom = (*bottom).max(rect.bottom());
                 }
-                _ => spans.push((id, rect.y, rect.bottom())),
+                _ => {
+                    if let Some(order_index) = track_order.position(id) {
+                        spans.push((order_index, id, rect.y, rect.bottom()));
+                    }
+                }
             }
         }
-        spans
-    }
-
-    pub fn reorder_target(&self, y: u16, track: TrackId) -> Option<ReorderTarget> {
-        let spans = self.file_track_spans();
-        let from = spans.iter().position(|(id, _, _)| *id == track)?;
+        let from = spans.iter().position(|&(_, id, _, _)| id == track)?;
         let cursor = u32::from(y) * 2 + 1;
         let gap = spans
             .iter()
             .enumerate()
-            .position(|(index, &(_, top, bottom))| {
+            .position(|(index, &(_, _, top, bottom))| {
                 let middle = u32::from(top) + u32::from(bottom);
                 if index < from {
                     cursor <= middle
@@ -715,11 +734,16 @@ impl ResolvedMainLayout {
                 }
             })
             .unwrap_or(spans.len());
-        let destination = self.track_order.reorder_destination(track, gap)?;
+        let order_gap = match gap {
+            0 => spans[0].0,
+            gap if gap == spans.len() => spans[gap - 1].0 + 1,
+            gap => spans[gap].0,
+        };
+        let destination = track_order.reorder_destination(track, order_gap)?;
         let row = match gap {
-            0 => spans[0].1.saturating_sub(1).max(self.terminal_area.y),
+            0 => spans[0].2.saturating_sub(1).max(self.terminal_area.y),
             gap => spans[gap - 1]
-                .2
+                .3
                 .min(self.terminal_area.bottom().saturating_sub(1)),
         };
         Some(ReorderTarget {
@@ -859,6 +883,7 @@ mod tests {
                     FilePath::VariantPath(format!("sample-{index}.vcf"))
                 }
                 RepositoryFileIndex::Bed(index) => FilePath::BedPath(format!("sample-{index}.bed")),
+                RepositoryFileIndex::Wig(index) => FilePath::WigPath(format!("sample-{index}.bw")),
             };
             registry.push(index, file_path);
         }
@@ -1175,8 +1200,9 @@ mod tests {
             RepositoryFileIndex::Bed(1),
             RepositoryFileIndex::Bed(2),
         ]);
+        let order = TrackOrder::from_registry(&layout.track_registry);
         let resolved = resolve(&layout, Rect::new(0, 0, 80, 20));
-        assert_eq!(resolved.reorder_target(y, track), expected);
+        assert_eq!(resolved.reorder_target(y, &order, track), expected);
     }
 
     #[rstest]
@@ -1189,15 +1215,17 @@ mod tests {
         #[case] y: u16,
         #[case] expected: Option<ReorderTarget>,
     ) {
-        let (_, resolved) = alignment_layout(2, 27);
-        assert_eq!(resolved.reorder_target(y, track), expected);
+        let (layout, resolved) = alignment_layout(2, 27);
+        let order = TrackOrder::from_registry(&layout.track_registry);
+        assert_eq!(resolved.reorder_target(y, &order, track), expected);
     }
 
     #[test]
     fn reorder_target_is_none_for_single_track() {
-        let (_, resolved) = alignment_layout(1, 20);
-        assert_eq!(resolved.reorder_target(0, 0), None);
-        assert_eq!(resolved.reorder_target(19, 0), None);
+        let (layout, resolved) = alignment_layout(1, 20);
+        let order = TrackOrder::from_registry(&layout.track_registry);
+        assert_eq!(resolved.reorder_target(0, &order, 0), None);
+        assert_eq!(resolved.reorder_target(19, &order, 0), None);
     }
 
     #[test]

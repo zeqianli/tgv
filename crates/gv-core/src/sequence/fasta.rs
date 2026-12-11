@@ -13,6 +13,8 @@ use noodles::fasta::{
 };
 
 pub struct IndexedFastaSequenceRepository {
+    pub path: String,
+
     index: Index,
 
     reader: IndexedReader<BufReader<std::fs::File>>,
@@ -20,9 +22,13 @@ pub struct IndexedFastaSequenceRepository {
 
 impl IndexedFastaSequenceRepository {
     pub fn new(path: String) -> Result<Self, Error> {
-        let reader = Builder::default().build_from_path(path)?;
+        let reader = Builder::default().build_from_path(&path)?;
         let index = reader.index().clone();
-        Ok(Self { index, reader })
+        Ok(Self {
+            path,
+            index,
+            reader,
+        })
     }
 }
 
@@ -52,10 +58,6 @@ impl IndexedFastaSequenceRepository {
             sequence,
             contig_index: region.contig_index(),
         })
-    }
-
-    pub async fn close(&mut self) -> Result<(), Error> {
-        Ok(())
     }
 
     pub async fn get_all_contigs(&mut self) -> Result<Vec<Contig>, Error> {

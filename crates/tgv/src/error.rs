@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("Failed to draw the terminal: {0}")]
-    DrawTerminal(#[source] std::io::Error),
+    DrawTerminal(#[source] Box<dyn std::error::Error + Send + Sync>),
 
     #[error("Cannot scale a region of length 0")]
     EmptyScale,

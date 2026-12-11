@@ -7,7 +7,7 @@ license = "MIT"
 repository = "https://github.com/zeqianli/tgv"
 homepage = "https://github.com/zeqianli/tgv"
 readme = "../../README.md"
-rust-version = "1.88"
+rust-version = "1.95"
 include = ["src/*", "!src/snapshots", "Cargo.toml"]
 
 [dependencies]
@@ -23,8 +23,6 @@ itertools.workspace = true
 libc.workspace = true
 log.workspace = true
 ratatui.workspace = true
-shellexpand.workspace = true
-shlex.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 unicode-width.workspace = true
@@ -40,4 +38,5 @@ insta = "1.42"
 polars.workspace = true
 rstest = "0.25.0"
 serde_json.workspace = true
+shlex.workspace = true
 tempfile = "3"

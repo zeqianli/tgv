@@ -17,7 +17,8 @@
 ## Code preference
 
 - Use Rust 2024 edition.
-- **Never** write comments in code. This includes `//` comments, doc comments (`///` and `//!`), and module-level documentation.
+- Agents should **never** write comments in code. This includes `//` comments, doc comments (`///` and `//!`), and module-level documentation.
+- If you see comments that are not informative on top of the existing code (e.g. variable names, function names), prompt the user if they can be deleted. Otherwise don't delete exisiting comments (they may be human written).
 - **Builder patterns** for complex construction 
 - **Type states** encoded in generics when state transitions matter
 - Prefer keeping simple one-off logic at the call site instead of creating small helper functions that only wrap a single operation.
