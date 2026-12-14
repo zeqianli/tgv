@@ -6,6 +6,25 @@ use gv_core::{
 
 pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
     let input = input.trim();
+    let (command, arguments) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
+    if matches!(command, "change-reference" | "change-reference!") {
+        let paths = shlex::split(arguments)
+            .ok_or_else(|| crate::Error::UnmatchedQuote(arguments.to_string()))?;
+        let invalid = || crate::Error::InvalidReferenceArguments {
+            command: command.to_owned(),
+        };
+        let [name] = paths.as_slice() else {
+            return Err(invalid());
+        };
+        let reference = name.parse::<gv_core::reference::Reference>()?;
+        if name.trim().is_empty() || !reference.needs_sequence() {
+            return Err(invalid());
+        }
+        return Ok(vec![Action::Session(SessionAction::ChangeReference {
+            reference,
+            force: command.ends_with('!'),
+        })]);
+    }
     match input {
         "q" => return Ok(vec![Action::Session(SessionAction::Quit)]),
         "q!" => return Ok(vec![Action::Session(SessionAction::ForceQuit)]),

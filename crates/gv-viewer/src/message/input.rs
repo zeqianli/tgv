@@ -4,6 +4,7 @@ use strum::Display;
 
 #[derive(Debug, Clone, Eq, PartialEq, Display)]
 pub enum InputAction {
+    PrefillCommand(String),
     SwitchScene(Scene),
     CommandChanged,
     SwitchInputMode(InputMode),

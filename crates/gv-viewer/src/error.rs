@@ -9,6 +9,9 @@ pub enum Error {
     #[error("Invalid search: {0}")]
     InvalidSearch(String),
 
+    #[error("Specify one reference genome or path with :{command} REFERENCE")]
+    InvalidReferenceArguments { command: String },
+
     #[error("Name the files to open: :{command} PATH…")]
     MissingPaths { command: String },
 
