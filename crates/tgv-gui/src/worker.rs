@@ -12,7 +12,7 @@ use gv_viewer::{
     viewer::{Effect, Scene, Viewer, Wake},
     viewport::{PixelScale, Viewport},
 };
-use std::{collections::HashMap, sync::Arc, thread::JoinHandle};
+use std::{collections::HashMap, sync::Arc, thread::JoinHandle, time::Duration};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// Input for the viewer, from the window.
@@ -165,6 +165,7 @@ impl WorkerHandle {
 enum Input {
     Message(Option<WorkerMessage>),
     Wake(Wake),
+    ClearMessages,
 }
 
 async fn open_viewer(
@@ -236,6 +237,8 @@ async fn run(
 
     let mut revision = 0;
     let mut started = false;
+    let mut message_deadline = (!viewer.dataset.view.messages.is_empty())
+        .then(|| tokio::time::Instant::now() + Duration::from_secs(1));
     let publish = |viewer: &mut Viewer<PixelScale>, revision: u64| {
         let effects = viewer.take_effects();
         events
@@ -251,7 +254,10 @@ async fn run(
         let event = tokio::select! {
             message = inbox.recv() => Input::Message(message),
             wake = viewer.next_wake() => Input::Wake(wake),
+            _ = async { tokio::time::sleep_until(message_deadline.unwrap()).await }, if message_deadline.is_some() => Input::ClearMessages,
         };
+        let previous_messages = viewer.dataset.view.messages.clone();
+        let mut input_error = false;
         match event {
             Input::Message(None) | Input::Wake(Wake::Request(None)) => break,
             Input::Message(Some(message)) => {
@@ -265,11 +271,15 @@ async fn run(
                     if let Err(error) = apply(&mut viewer, &mut started, message).await {
                         log::warn!("Error while handling input: {error}");
                         viewer.dataset.view.messages = vec![format!("{error}")];
+                        input_error = true;
                     }
                 }
             }
             Input::Wake(wake) => {
                 viewer.wake(wake).await;
+            }
+            Input::ClearMessages => {
+                viewer.dataset.view.messages.clear();
             }
         }
         if let Err(error) = viewer.self_correct() {
@@ -284,6 +294,10 @@ async fn run(
                 log::warn!("Error while opening files: {error}");
                 viewer.dataset.view.messages = vec![format!("{error}")];
             }
+        }
+        if viewer.dataset.view.messages != previous_messages || input_error {
+            message_deadline = (!viewer.dataset.view.messages.is_empty())
+                .then(|| tokio::time::Instant::now() + Duration::from_secs(1));
         }
         if !publish(&mut viewer, revision) {
             break;
