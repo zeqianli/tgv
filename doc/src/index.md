@@ -10,7 +10,7 @@ First-class agent support: TGV internal is fully exposed to agents through MCP. 
 
 - It reads BAM, CRAM, VCF, BCF, BED, and bigBed files.
 - It uses UCSC reference genomes and annotations, or a custom FASTA or 2bit reference.
-- It can save and restore the open files and position in a [session file](./session.md).
-- It runs as a [local MCP server](./server.md), so agents can query the loaded files and move the viewer.
+- It can save and restore the open files and position in a [session file](./guide/session.md).
+- It runs as a [local MCP server](./guide/server.md), so agents can query the loaded files and move the viewer.
 
-Start with [Installation](./installation.md), then see [Usage](./usage.md) for key bindings and command-line options.
+Start with [Installation](./getting_started/installation.md), then see [Usage](./usage.md) for key bindings and command-line options.

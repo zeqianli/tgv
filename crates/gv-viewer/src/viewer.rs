@@ -3,6 +3,7 @@ use crate::message::{
 };
 
 use crate::{
+    command::Command,
     jumps::{JumpList, ViewPoint},
     keyboard::{InputMode, KeyboardState},
     keys::Mode,
@@ -596,7 +597,10 @@ impl<Z: Scale> Viewer<Z> {
             match action {
                 Action::Session(SessionAction::ChangeReference { reference, force }) => {
                     if !force && !self.modified_tracks().is_empty() {
-                        messages.push("Tracks have unsaved changes. Save them first, or use :change-reference! to discard them.".to_string());
+                        messages.push(format!(
+                            "Tracks have unsaved changes. Save them first, or use :{} to discard them.",
+                            Command::ForceChangeReference.spec().name
+                        ));
                         continue;
                     }
                     match self.change_reference(reference).await {
@@ -942,6 +946,13 @@ impl<Z: Scale> Viewer<Z> {
                         render_events.push(RenderEvent::All);
                     }
                 }
+                Action::Input(InputAction::OpenContigList) => {
+                    let mode = self.keyboard_state.shown_mode();
+                    actions.push_front(
+                        InputAction::SwitchInputMode(InputMode::ContigList(mode)).into(),
+                    );
+                    actions.push_front(InputAction::SwitchScene(Scene::ContigList).into());
+                }
                 Action::Input(InputAction::SwitchScene(scene)) => {
                     let previous_scene = self.scene.clone();
                     log::debug!("Switching scene: from={:?} to={:?}", previous_scene, scene);
@@ -1274,9 +1285,10 @@ impl<Z: Scale> Viewer<Z> {
         match target {
             FocusTarget::Reference => items.push(MenuItem::entry(
                 "Change reference",
-                Some(Action::Input(InputAction::PrefillCommand(
-                    "change-reference ".to_owned(),
-                ))),
+                Some(Action::Input(InputAction::PrefillCommand(format!(
+                    "{} ",
+                    Command::ChangeReference.spec().name
+                )))),
             )),
             FocusTarget::Track(id) => items.extend(self.track_menu_items(id)),
         }

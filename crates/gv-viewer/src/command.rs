@@ -1,79 +1,219 @@
-use crate::message::{Action, NavigationAction, SessionAction, TrackAction};
+use crate::message::{Action, InputAction, NavigationAction, SessionAction, TrackAction};
 use gv_core::{
     message::{AlignmentDisplayOption, Movement, Zoom},
+    reference::Reference,
     settings::expand_tilde,
 };
 
+enum Handler {
+    Simple(fn() -> Action),
+    OptionalPath(fn(Option<String>) -> Action),
+    OptionalSession(fn(Option<String>) -> Action),
+    Paths(fn(Vec<String>) -> Action),
+    Reference(fn(Reference) -> Action),
+}
+
+pub struct CommandSpec {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub ignore_case: bool,
+    pub description: &'static str,
+    pub examples: &'static [&'static str],
+    handler: Handler,
+}
+
+impl CommandSpec {
+    pub fn names(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.name).chain(self.aliases.iter().copied())
+    }
+
+    pub fn matches(&self, name: &str) -> bool {
+        self.names().any(|candidate| {
+            if self.ignore_case {
+                candidate.eq_ignore_ascii_case(name)
+            } else {
+                candidate == name
+            }
+        })
+    }
+
+    pub fn syntax(&self) -> String {
+        let arguments = match self.handler {
+            Handler::Simple(_) => "",
+            Handler::OptionalPath(_) => " [path]",
+            Handler::OptionalSession(_) => " [name-or-path]",
+            Handler::Paths(_) => " <path>…",
+            Handler::Reference(_) => " <reference>",
+        };
+        format!(":{}{arguments}", self.name)
+    }
+}
+
+macro_rules! commands {
+    (@handler Simple: $action:expr) => { Handler::Simple(|| Action::from($action)) };
+    (@handler $args:ident: $make:expr) => { Handler::$args(|arg| Action::from(($make)(arg))) };
+    (@case) => { false };
+    (@case $ignore_case:literal) => { $ignore_case };
+    ($(
+        $variant:ident($name:literal $(, $alias:literal)*) {
+            $(ignore_case: $ignore_case:literal,)?
+            description: $description:literal,
+            $(examples: [$($example:literal),*],)?
+            handler: $kind:ident($make:expr),
+        }
+    )*) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum Command {
+            $($variant),*
+        }
+
+        impl Command {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+
+            pub const fn spec(self) -> CommandSpec {
+                match self {
+                    $(Self::$variant => CommandSpec {
+                        name: $name,
+                        aliases: &[$($alias),*],
+                        ignore_case: commands!(@case $($ignore_case)?),
+                        description: $description,
+                        examples: &[$($($example),*)?],
+                        handler: commands!(@handler $kind: $make),
+                    }),*
+                }
+            }
+        }
+    };
+}
+
+commands! {
+    Quit("q") {
+        description: "Quit if all changes have been saved.",
+        handler: Simple(SessionAction::Quit),
+    }
+    ForceQuit("q!") {
+        description: "Quit and discard unsaved track changes.",
+        handler: Simple(SessionAction::ForceQuit),
+    }
+    Write("w") {
+        description: "Write the focused BED track. Supply a path to name an untitled track or write a copy of a named track.",
+        examples: [":w ./peaks.bed"],
+        handler: OptionalPath(SessionAction::WriteTrack),
+    }
+    WriteAll("wa") {
+        description: "Write all modified BED tracks. Skip untitled tracks and list their names.",
+        handler: Simple(SessionAction::WriteAll),
+    }
+    WriteAndQuit("wq") {
+        description: "Write the focused track as with `:w`, then quit if no changes remain unsaved.",
+        handler: OptionalPath(SessionAction::WriteAndQuit),
+    }
+    WriteAllAndQuit("wqa", "xa") {
+        description: "Write all modified tracks as with `:wa`, then quit if no changes remain unsaved.",
+        handler: Simple(SessionAction::WriteAllAndQuit),
+    }
+    SaveSession("ws") {
+        description: "Save the session by name or path. Omit the argument to update the active session.",
+        examples: [":ws brca", ":ws ./brca.toml"],
+        handler: OptionalSession(SessionAction::SaveSession),
+    }
+    SaveAndQuit("wsq") {
+        description: "Save the session as with `:ws`, then quit if no track changes remain unsaved.",
+        examples: [":wsq brca"],
+        handler: OptionalSession(SessionAction::SaveAndQuit),
+    }
+    New("new") {
+        description: "Create an untitled BED track below the focused track and focus it.",
+        handler: Simple(TrackAction::NewBedTrack),
+    }
+    Open("open", "e") {
+        description: "Open one or more files as tracks. Quote paths that contain spaces.",
+        examples: [":e reads.bam 'my peaks.bed'"],
+        handler: Paths(TrackAction::OpenFiles),
+    }
+    Contigs("ls", "contigs") {
+        description: "Open the contig list.",
+        handler: Simple(InputAction::OpenContigList),
+    }
+    ChangeReference("change-reference") {
+        description: "Close all tracks and load a new reference. Save track changes first.",
+        examples: [":change-reference hg19"],
+        handler: Reference(|reference| SessionAction::ChangeReference { reference, force: false }),
+    }
+    ForceChangeReference("change-reference!") {
+        description: "Close all tracks, discard unsaved changes, and load a new reference.",
+        handler: Reference(|reference| SessionAction::ChangeReference { reference, force: true }),
+    }
+    Paired("paired") {
+        ignore_case: true,
+        description: "Show read pairs in all alignment tracks and clear their sorting and filters.",
+        handler: Simple(TrackAction::SetAlignmentOption(vec![AlignmentDisplayOption::ViewAsPairs])),
+    }
+    Clear("clear", "default") {
+        ignore_case: true,
+        description: "Restore the default display for all alignment tracks.",
+        handler: Simple(TrackAction::SetAlignmentOption(vec![])),
+    }
+}
+
 pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
     let input = input.trim();
-    let (command, arguments) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
-    if matches!(command, "change-reference" | "change-reference!") {
-        let paths = shlex::split(arguments)
-            .ok_or_else(|| crate::Error::UnmatchedQuote(arguments.to_string()))?;
-        let invalid = || crate::Error::InvalidReferenceArguments {
-            command: command.to_owned(),
-        };
-        let [name] = paths.as_slice() else {
-            return Err(invalid());
-        };
-        let reference = name.parse::<gv_core::reference::Reference>()?;
-        if name.trim().is_empty() || !reference.needs_sequence() {
-            return Err(invalid());
+    let (name, arguments) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
+    let unknown = || crate::Error::UnknownCommand(input.to_owned());
+    let spec = Command::ALL
+        .iter()
+        .map(|command| command.spec())
+        .find(|spec| spec.matches(name))
+        .ok_or_else(unknown)?;
+    let optional = || {
+        if input == name {
+            Ok(None)
+        } else if input[name.len()..].starts_with(' ') {
+            Ok(Some(arguments.trim().to_owned()))
+        } else {
+            Err(unknown())
         }
-        return Ok(vec![Action::Session(SessionAction::ChangeReference {
-            reference,
-            force: command.ends_with('!'),
-        })]);
-    }
-    match input {
-        "q" => return Ok(vec![Action::Session(SessionAction::Quit)]),
-        "q!" => return Ok(vec![Action::Session(SessionAction::ForceQuit)]),
-        "wa" => return Ok(vec![Action::Session(SessionAction::WriteAll)]),
-        "wqa" | "xa" => return Ok(vec![Action::Session(SessionAction::WriteAllAndQuit)]),
-        "new" => return Ok(vec![Action::Track(TrackAction::NewBedTrack)]),
-        _ => {}
-    }
-
-    let expanded = |path: Option<String>| path.map(|path| expand_tilde(&path).into_owned());
-    if let Some(message) = parse_session_command(input, "w", |path| {
-        Action::Session(SessionAction::WriteTrack(expanded(path)))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_session_command(input, "wq", |path| {
-        Action::Session(SessionAction::WriteAndQuit(expanded(path)))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_session_command(input, "ws", |path| {
-        Action::Session(SessionAction::SaveSession(path))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_session_command(input, "wsq", |path| {
-        Action::Session(SessionAction::SaveAndQuit(path))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_open_command(input) {
-        return message.map(|message| vec![message]);
-    }
-
-    if input.eq_ignore_ascii_case("clear") || input.eq_ignore_ascii_case("default") {
-        return Ok(vec![Action::Track(TrackAction::SetAlignmentOption(vec![]))]);
-    }
-
-    if input.eq_ignore_ascii_case("paired") {
-        return Ok(vec![Action::Track(TrackAction::SetAlignmentOption(vec![
-            AlignmentDisplayOption::ViewAsPairs,
-        ]))]);
-    }
-
-    Err(crate::Error::UnknownCommand(input.to_string()))
+    };
+    let split = || {
+        shlex::split(arguments).ok_or_else(|| crate::Error::UnmatchedQuote(arguments.to_owned()))
+    };
+    let action = match spec.handler {
+        Handler::Simple(make) if input == name => make(),
+        Handler::Simple(_) => return Err(unknown()),
+        Handler::OptionalPath(make) => {
+            make(optional()?.map(|path| expand_tilde(&path).into_owned()))
+        }
+        Handler::OptionalSession(make) => make(optional()?),
+        Handler::Paths(make) => {
+            let paths = split()?;
+            if paths.is_empty() {
+                return Err(crate::Error::MissingPaths {
+                    command: name.to_owned(),
+                });
+            }
+            make(
+                paths
+                    .iter()
+                    .map(|path| expand_tilde(path).into_owned())
+                    .collect(),
+            )
+        }
+        Handler::Reference(make) => {
+            let paths = split()?;
+            let invalid = || crate::Error::InvalidReferenceArguments {
+                command: name.to_owned(),
+            };
+            let [path] = paths.as_slice() else {
+                return Err(invalid());
+            };
+            let reference = path.parse::<Reference>()?;
+            if path.trim().is_empty() || !reference.needs_sequence() {
+                return Err(invalid());
+            }
+            make(reference)
+        }
+    };
+    Ok(vec![action])
 }
 
 pub fn parse_search(input: &str) -> Result<Vec<Action>, crate::Error> {
@@ -141,48 +281,6 @@ fn parse_locus(locus: &str) -> Option<SearchLocus> {
         }),
         None => number(locus).map(SearchLocus::Position),
     }
-}
-
-fn parse_open_command(input: &str) -> Option<Result<Action, crate::Error>> {
-    let (command, arguments) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
-    if command != "e" && command != "open" {
-        return None;
-    }
-
-    let paths = match shlex::split(arguments) {
-        Some(paths) if !paths.is_empty() => paths,
-        Some(_) => {
-            return Some(Err(crate::Error::MissingPaths {
-                command: command.to_string(),
-            }));
-        }
-        None => {
-            return Some(Err(crate::Error::UnmatchedQuote(arguments.to_string())));
-        }
-    };
-    Some(Ok(Action::Track(TrackAction::OpenFiles(
-        paths
-            .iter()
-            .map(|path| expand_tilde(path).into_owned())
-            .collect(),
-    ))))
-}
-
-fn parse_session_command(
-    input: &str,
-    command: &str,
-    make_message: impl FnOnce(Option<String>) -> Action,
-) -> Option<Action> {
-    if input == command {
-        return Some(make_message(None));
-    }
-
-    input.strip_prefix(command).and_then(|remaining| {
-        let session_name = remaining.strip_prefix(' ')?.trim();
-        Some(make_message(
-            (!session_name.is_empty()).then(|| session_name.to_string()),
-        ))
-    })
 }
 
 #[cfg(test)]

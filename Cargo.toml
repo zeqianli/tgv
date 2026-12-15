@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/gv-core", "crates/gv-mcp", "crates/gv-session", "crates/tgv-gui", "crates/gv-viewer", "crates/tgv"]
+members = ["crates/gv-core", "crates/gv-mcp", "crates/gv-session", "crates/tgv-gui", "crates/gv-viewer", "crates/tgv", "xtask"]
 resolver = "3"
 
 [workspace.dependencies]

@@ -16,7 +16,7 @@ For example, `tgv -g hg38 -r chr20:88108 /data/simple.bam /data/simple.vcf /data
   - tgv decodes CRAM records with its own reference: the `-g` FASTA or 2bit file, or the downloaded 2bit files of a UCSC genome such as `hg38`. Contig names are matched through the genome's aliases, so a CRAM that names `20` decodes against `chr20`.
   - The reference must be the one the CRAM was made with. When a contig's sequence doesn't match, the error names the contig; pass the CRAM's own FASTA with `-g`. For example, a CRAM aligned to the GRCh38 analysis set decodes against `hg38` on most contigs, but needs its own FASTA for chr21 and chrY.
   - Without a usable reference, only CRAMs with embedded references decode. Otherwise loading reads fails with an error that suggests `-g` or `tgv download`.
-  - A CRAM track in a [session file](./session.md) can name its own FASTA, separate from the viewer's reference.
+  - A CRAM track in a [session file](./guide/session.md) can name its own FASTA, separate from the viewer's reference.
 - Variant files: VCF (`.vcf`, `.vcf.gz`, and `.vcf.bgz`) and BCF (`.bcf`).
   - A bgzipped VCF with a `.tbi` or `.csi` index next to it, and a BCF with a `.csi` index, load by region, so large files such as gnomAD or ClinVar stay fast. A BCF without a `.csi` index is an error.
   - Other VCF files load whole the first time they're shown.
@@ -45,14 +45,14 @@ For example, `tgv -g hg38 -r chr20:88108 /data/simple.bam /data/simple.vcf /data
 | `--cache-dir` _dir_ | Cache directory. Defaults to `~/.tgv`. |
 | `--phred 33\|64\|auto` | Base-quality encoding of the alignment files. Defaults to `auto`. |
 | `--min-mapq` _MAPQ_ | Skip alignments with a lower mapping quality, like `samtools view -q`. Alignments without a MAPQ (255) are kept. Defaults to 0, which keeps every alignment. |
-| `--resume` _session_ | Resume a saved [session](./session.md), by name or path. |
+| `--resume` _session_ | Resume a saved [session](./guide/session.md), by name or path. |
 | `--debug` | Write detailed logs. Intended for development. |
 
 Subcommands:
 
 - `tgv list` lists common reference genome names. `tgv list --all` lists all UCSC assemblies.
 - `tgv download <reference>` downloads reference data to the cache, for use with `--offline`. For hg38 and hg19 it also prepares HGVS data, requiring about 6 GB; pass `--no-hgvs` to skip it.
-- `tgv mcp` (or `tgv serve`) runs the [local MCP server](./server.md).
+- `tgv mcp` (or `tgv serve`) runs the [local MCP server](./guide/server.md).
 
 Each run writes a log file to `~/.tgv/<timestamp>.log`.
 
@@ -156,24 +156,8 @@ Insert mode types no text, so it takes vim's editing keys. Counts come first, as
 
 ### Command mode
 
-| Command | Notes | Example |
-|---------|-------------|---------|
-| `:q` | Quit. If a track has unsaved changes, tgv stays open and names it. | |
-| `:q!` | Quit without writing tracks | |
-| `:w` | Write the focused BED track to its file | |
-| `:w _path_` | Write an untitled track to the path, which becomes its file. For a track with a file, write a copy; the track keeps its own file. | `:w ./peaks.bed` |
-| `:wa` | Write every modified BED track. Untitled tracks are skipped and named. | |
-| `:wq [_path_]` | `:w`, then `:q` | |
-| `:wqa` / `:xa` | `:wa`, then `:q` | |
-| `:ws _name_` | Save the session to `~/.tgv/sessions/_name_.toml`, or to a path | `:ws brca`, `:ws ./brca.toml` |
-| `:ws` | Save to the active session (from `--resume` or the last `:ws _name_`) | |
-| `:wsq [_name_]` | Save the session like `:ws` and quit. Refuses while tracks have unsaved changes, like `:q`. | `:wsq brca` |
-| `:new` | Create an untitled BED track below the focused track, and focus it | |
-| `:e _path_…` / `:open _path_…` | Add file tracks | `:e /data/simple.vcf /data/simple.bed` |
-| `:ls` / `:contigs` | List contigs (`j/k` or arrow keys to select, `{`/`}` to move by 30, `Esc`, `Enter`) | |
-| `:paired` | Show all alignment tracks as read pairs, clearing their sort and filter | |
-| `:clear` / `:default` | Restore the default display on all alignment tracks | |
-| `Esc` | Return to normal or insert mode, whichever you came from | |
+Press `:` to enter a command. See the [command reference](./guide/command.md#command-mode)
+for the full list of commands, aliases, and examples.
 
 ### Search mode
 

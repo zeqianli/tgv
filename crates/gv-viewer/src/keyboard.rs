@@ -1,12 +1,9 @@
-use crate::message::{InputAction, NavigationAction};
-
 use crate::{
     keys::{Key, KeyCode, Mode, PendingKeys},
-    message::{Action, Movement},
+    message::{Action, InputAction, Movement, NavigationAction},
     viewer::Scene,
 };
 use gv_core::prelude::*;
-use itertools::Itertools;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum InputMode {
@@ -148,28 +145,19 @@ impl KeyboardState {
         submit: fn(&str) -> Result<Vec<Action>, crate::Error>,
     ) -> Result<Vec<Action>, crate::Error> {
         match key_event.code {
-            KeyCode::Esc => Ok(vec![
-                Action::Input(InputAction::ClearAllKeyRegisters),
-                Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-            ]),
-
-            KeyCode::Enter => match self.command.trim() {
-                "ls" | "contigs" if matches!(self.mode, InputMode::Command(_)) => Ok(vec![
-                    Action::Input(InputAction::ClearAllKeyRegisters),
-                    Action::Input(InputAction::SwitchScene(Scene::ContigList)),
-                    Action::Input(InputAction::SwitchInputMode(InputMode::ContigList(
-                        self.shown_mode(),
-                    ))),
-                ]),
-                _ => Ok(submit(self.command.as_str())
-                    .unwrap_or_else(|e| vec![Action::message(e.to_string())])
-                    .into_iter()
-                    .chain(vec![
-                        Action::Input(InputAction::ClearAllKeyRegisters),
-                        Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-                    ])
-                    .collect_vec()),
-            },
+            KeyCode::Esc | KeyCode::Enter => {
+                let mut actions = vec![
+                    InputAction::ClearAllKeyRegisters.into(),
+                    InputAction::SwitchInputMode(self.shown_mode().into()).into(),
+                ];
+                if key_event.code == KeyCode::Enter {
+                    match submit(&self.command) {
+                        Ok(submitted) => actions.extend(submitted),
+                        Err(error) => actions.push(Action::message(error.to_string())),
+                    }
+                }
+                Ok(actions)
+            }
             KeyCode::Char(c) => {
                 self.command.insert(self.command_cursor, c);
                 self.command_cursor += 1;
@@ -364,18 +352,18 @@ mod tests {
         InputMode::Command(Mode::Normal),
         "q",
         vec![
-            Action::Session(SessionAction::Quit),
             clear_all(),
             switch(InputMode::Editing(Mode::Normal)),
+            Action::Session(SessionAction::Quit),
         ]
     )]
     #[case::keeps_insert_mode(
         InputMode::Command(Mode::Insert(1)),
         "q",
         vec![
-            Action::Session(SessionAction::Quit),
             clear_all(),
             switch(InputMode::Editing(Mode::Insert(1))),
+            Action::Session(SessionAction::Quit),
         ]
     )]
     #[case::contig_list(
@@ -383,8 +371,8 @@ mod tests {
         " ls ",
         vec![
             clear_all(),
-            Action::Input(InputAction::SwitchScene(Scene::ContigList)),
-            switch(InputMode::ContigList(Mode::Normal)),
+            switch(InputMode::Editing(Mode::Normal)),
+            Action::Input(InputAction::OpenContigList),
         ]
     )]
     #[case::contigs(
@@ -392,17 +380,17 @@ mod tests {
         "contigs",
         vec![
             clear_all(),
-            Action::Input(InputAction::SwitchScene(Scene::ContigList)),
-            switch(InputMode::ContigList(Mode::Insert(1))),
+            switch(InputMode::Editing(Mode::Insert(1))),
+            Action::Input(InputAction::OpenContigList),
         ]
     )]
     #[case::search_for_ls(
         InputMode::Search(Mode::Normal),
         "ls",
         vec![
-            Action::Navigate(NavigationAction::Move(Movement::Gene("ls".to_string()))),
             clear_all(),
             switch(InputMode::Editing(Mode::Normal)),
+            Action::Navigate(NavigationAction::Move(Movement::Gene("ls".to_string()))),
         ]
     )]
     fn enter_submits_the_command_line(
@@ -419,9 +407,9 @@ mod tests {
         let mut keyboard = keyboard(InputMode::Command(Mode::Normal), "nonsense", 8);
         let actions = press(&mut keyboard, &state(0), &[KeyCode::Enter]);
         assert_eq!(actions.len(), 3);
-        assert!(matches!(&actions[0], Action::Message(message) if message.contains("nonsense")));
+        assert!(matches!(&actions[2], Action::Message(message) if message.contains("nonsense")));
         assert_eq!(
-            actions[1..],
+            actions[..2],
             [clear_all(), switch(InputMode::Editing(Mode::Normal))]
         );
     }
