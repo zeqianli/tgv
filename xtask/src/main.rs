@@ -139,20 +139,26 @@ fn key_table<T: BindingAction>(
 }
 
 fn search_table() -> Result<String, Box<dyn Error>> {
-    let mut table = String::from("| Search | Action | Example |\n|---|---|---|\n");
+    let mut table = String::from("| Search | Action | Examples |\n|---|---|---|\n");
     for spec in SearchForm::ALL {
-        let (form, _) = SearchForm::parse(spec.example)?;
-        if form != spec.form {
-            return Err(format!(
-                "Example /{} parsed as {form:?}, expected {:?}",
-                spec.example, spec.form
-            )
-            .into());
+        let mut examples = Vec::new();
+        for example in spec.examples {
+            let (form, _) = SearchForm::parse(example)?;
+            if form != spec.form {
+                return Err(format!(
+                    "Example /{example} parsed as {form:?}, expected {:?}",
+                    spec.form
+                )
+                .into());
+            }
+            examples.push(format!("`/{example}`"));
         }
         writeln!(
             table,
-            "| `/{}` | {} | `/{}` |",
-            spec.syntax, spec.description, spec.example
+            "| `/{}` | {} | {} |",
+            spec.syntax,
+            spec.description,
+            examples.join("<br>")
         )?;
     }
     Ok(table)

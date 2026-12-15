@@ -122,3 +122,109 @@ const fn ctrl(code: KeyCode) -> Key {
 }
 
 const WINDOW: Key = ctrl(Char('w'));
+
+#[cfg(test)]
+mod documented_input {
+    use super::*;
+    use crate::{
+        keyboard::{
+            InputMode,
+            test_support::{keyboard, press, state, type_text},
+        },
+        keys::Mode,
+        message::{Action, Direction, EditAction, Motion, Operator},
+    };
+    use gv_core::prelude::State;
+    use rstest::rstest;
+    use std::{collections::HashSet, fmt::Debug};
+
+    fn check_bindings<T: Debug>(
+        state: &State,
+        mode: InputMode,
+        bindings: &[Binding<T>],
+        seen: &mut HashSet<&'static [Key]>,
+    ) {
+        for binding in bindings {
+            let mut first = None;
+            for &keys in binding.keys {
+                let context = format!("{mode:?} {:?} {keys:?}", binding.action);
+                assert!(seen.insert(keys), "{context}");
+                let (text, cursor) = match mode {
+                    InputMode::Command(_) => ("ls", 1),
+                    InputMode::Search(_) => ("10", 1),
+                    _ => ("", 0),
+                };
+                let mut input = keyboard(mode, text, cursor);
+                input.contig_list_cursor = 40;
+                let (last, prefix) = keys.split_last().expect(&context);
+                for &key in prefix {
+                    let actions = input.handle_key_event(key, state).expect(&context);
+                    assert!(actions.is_empty() && !input.pending.is_empty(), "{context}");
+                }
+                let mut actions = input.handle_key_event(*last, state).expect(&context);
+                if let InputMode::Editing(Mode::Insert(track)) = mode
+                    && Insert::lookup(keys) == Some(Insert::Erase)
+                {
+                    assert!(actions.is_empty() && !input.pending.is_empty(), "{context}");
+                    actions = press(&mut input, state, &type_text("3l"));
+                    assert_eq!(
+                        actions,
+                        [Action::Edit(EditAction::Operate {
+                            track,
+                            operator: Operator::Erase,
+                            motion: Motion::Columns {
+                                direction: Direction::Right,
+                                count: 3
+                            },
+                        })],
+                        "{context}"
+                    );
+                }
+                assert!(input.pending.is_empty(), "{context}");
+                if mode == InputMode::Editing(Mode::Normal)
+                    && NormalAndInsert::lookup(keys) == Some(NormalAndInsert::Cancel)
+                {
+                    assert!(actions.is_empty(), "{context}");
+                } else {
+                    assert!(!actions.is_empty(), "{context}");
+                }
+                assert!(
+                    !actions.iter().any(|a| matches!(a, Action::Message(_))),
+                    "{context}: {actions:?}"
+                );
+                let outcome = (actions, input.command, input.command_cursor);
+                if let Some(expected) = &first {
+                    assert_eq!(&outcome, expected, "{context}");
+                } else {
+                    first = Some(outcome);
+                }
+            }
+        }
+    }
+
+    #[rstest]
+    #[case::normal(InputMode::Editing(Mode::Normal))]
+    #[case::insert(InputMode::Editing(Mode::Insert(1)))]
+    #[case::command(InputMode::Command(Mode::Normal))]
+    #[case::search(InputMode::Search(Mode::Normal))]
+    #[case::contigs(InputMode::ContigList(Mode::Normal))]
+    fn all_key_bindings(#[case] mode: InputMode) {
+        let state = state(81);
+        let mut seen = HashSet::new();
+        if matches!(mode, InputMode::Editing(_)) {
+            check_bindings(&state, mode, NormalAndInsert::ALL, &mut seen);
+        }
+        match mode {
+            InputMode::Editing(Mode::Normal) => {
+                check_bindings(&state, mode, Normal::ALL, &mut seen)
+            }
+            InputMode::Editing(Mode::Insert(_)) => {
+                check_bindings(&state, mode, Insert::ALL, &mut seen)
+            }
+            InputMode::Command(_) => check_bindings(&state, mode, Command::ALL, &mut seen),
+            InputMode::Search(_) => check_bindings(&state, mode, Search::ALL, &mut seen),
+            InputMode::ContigList(_) => check_bindings(&state, mode, Contig::ALL, &mut seen),
+        }
+        assert!(!seen.is_empty());
+    }
+}

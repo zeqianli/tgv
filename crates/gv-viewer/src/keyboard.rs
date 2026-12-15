@@ -205,13 +205,11 @@ impl KeyboardState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_support {
     use super::*;
-    use crate::message::SessionAction;
     use gv_core::contig_header::Contig;
-    use rstest::rstest;
 
-    fn state(contigs: usize) -> State {
+    pub(crate) fn state(contigs: usize) -> State {
         let mut header = ContigHeader::new(Reference::NoReference);
         header.contigs = (1..=contigs)
             .map(|index| Contig::new(&format!("chr{index}"), Some(100)))
@@ -219,7 +217,7 @@ mod tests {
         State::new(Reference::NoReference, header).unwrap()
     }
 
-    fn keyboard(mode: InputMode, command: &str, command_cursor: usize) -> KeyboardState {
+    pub(crate) fn keyboard(mode: InputMode, command: &str, command_cursor: usize) -> KeyboardState {
         KeyboardState {
             mode,
             command: command.to_string(),
@@ -228,7 +226,11 @@ mod tests {
         }
     }
 
-    fn press(keyboard: &mut KeyboardState, state: &State, codes: &[KeyCode]) -> Vec<Action> {
+    pub(crate) fn press(
+        keyboard: &mut KeyboardState,
+        state: &State,
+        codes: &[KeyCode],
+    ) -> Vec<Action> {
         let mut actions = Vec::new();
         for code in codes {
             actions = keyboard.handle_key_event(Key::from(*code), state).unwrap();
@@ -236,21 +238,61 @@ mod tests {
         actions
     }
 
-    fn type_text(text: &str) -> Vec<KeyCode> {
+    pub(crate) fn type_text(text: &str) -> Vec<KeyCode> {
         text.chars().map(KeyCode::Char).collect()
     }
 
-    fn changed() -> Action {
+    pub(super) fn changed() -> Action {
         Action::Input(InputAction::CommandChanged)
     }
 
-    fn clear_all() -> Action {
+    pub(super) fn clear_all() -> Action {
         Action::Input(InputAction::ClearAllKeyRegisters)
     }
 
-    fn switch(mode: InputMode) -> Action {
+    pub(super) fn switch(mode: InputMode) -> Action {
         Action::Input(InputAction::SwitchInputMode(mode))
     }
+
+    pub(crate) fn submit_example(
+        state: &State,
+        origin: Mode,
+        example: &str,
+        expected: Vec<Action>,
+    ) {
+        let mut input = keyboard(origin.into(), "", 0);
+        let mut chars = example.chars();
+        let prefix = chars.next().unwrap();
+        let mode = match prefix {
+            ':' => InputMode::Command(origin),
+            '/' => InputMode::Search(origin),
+            _ => panic!("{example:?}"),
+        };
+        assert_eq!(
+            press(&mut input, state, &[KeyCode::Char(prefix)]),
+            [clear_all(), switch(mode)],
+            "{example}"
+        );
+        input.mode = mode;
+        let text = chars.as_str();
+        for code in type_text(text) {
+            assert_eq!(press(&mut input, state, &[code]), [changed()], "{example}");
+        }
+        assert_eq!(input.command, text, "{example}");
+        assert_eq!(input.command_cursor, text.len(), "{example}");
+        let actions = press(&mut input, state, &[KeyCode::Enter]);
+        let mut submitted = vec![clear_all(), switch(origin.into())];
+        submitted.extend(expected);
+        assert_eq!(actions, submitted, "{example}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::*;
+    use super::*;
+    use crate::message::SessionAction;
+    use rstest::rstest;
 
     fn select(index: usize) -> Action {
         Action::Navigate(NavigationAction::SelectContig(index))

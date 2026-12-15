@@ -4,18 +4,25 @@ use gv_core::message::{Movement, Zoom};
 
 search_forms! {
     Position("<position>", "Go to a position on the current contig.", "1000"),
-    ContigPosition("<contig>:<position>", "Go to a position on another contig.", "17:7572659"),
+    ContigPosition("<contig>:<position>", "Go to a position on named contig.", "17:7572659"),
     Region("<start>-<end>", "Fit a region on the current contig.", "1000-2000"),
     ContigRegion("<contig>:<start>-<end>", "Fit a region on a named contig.", "chr1:1,000-2,000"),
     Gene("<gene>", "Go to a gene.", "KRAS"),
-    Hgvs("<accession>:<expression>", "Find an HGVS expression using local annotation data.", "NM_004985.5:c.35G>A"),
+    Hgvs(
+        "<accession>:<expression>",
+        "Go to a position by HGVS-style expression. Local HGVS data is required.",
+        "NM_004985.5:c.35G>A",
+        "NC_000012.12:g.25245350",
+        "KRAS:c.35",
+        "KRAS:p.12_13",
+    ),
 }
 
 pub struct SearchSpec {
     pub form: SearchForm,
     pub syntax: &'static str,
     pub description: &'static str,
-    pub example: &'static str,
+    pub examples: &'static [&'static str],
 }
 
 pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
@@ -137,5 +144,30 @@ mod tests {
     #[case("chr1:0-100", None)]
     fn test_search_parse(#[case] input: &str, #[case] expected: Option<Vec<Action>>) {
         assert_eq!(parse(input).ok(), expected);
+    }
+}
+
+#[cfg(test)]
+mod documented_input {
+    use super::SearchForm;
+    use crate::{
+        keyboard::test_support::{state, submit_example},
+        keys::Mode,
+    };
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::normal(Mode::Normal)]
+    #[case::insert(Mode::Insert(1))]
+    fn search_examples(#[case] origin: Mode) {
+        let state = state(1);
+        for spec in SearchForm::ALL {
+            for example in spec.examples {
+                let (form, actions) = SearchForm::parse(example).expect(example);
+                assert_eq!(form, spec.form, "/{example}");
+                assert!(!actions.is_empty(), "/{example}");
+                submit_example(&state, origin, &format!("/{example}"), actions);
+            }
+        }
     }
 }

@@ -69,7 +69,7 @@ macro_rules! commands {
 }
 
 macro_rules! search_forms {
-    ($($form:ident($syntax:literal, $description:literal, $example:literal),)*) => {
+    ($($form:ident($syntax:literal, $description:literal, $($example:literal),+ $(,)?),)*) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub enum SearchForm { $($form),* }
 
@@ -78,7 +78,7 @@ macro_rules! search_forms {
                 form: Self::$form,
                 syntax: $syntax,
                 description: $description,
-                example: $example,
+                examples: &[$($example),+],
             }),*];
         }
     };

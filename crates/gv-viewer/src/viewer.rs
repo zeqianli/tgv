@@ -779,37 +779,6 @@ impl<Z: Scale> Viewer<Z> {
                     }
                 }
 
-                Action::Session(SessionAction::SaveAndQuit(path)) => {
-                    if let Some(unsaved) = self.unsaved_changes_message() {
-                        messages.push(unsaved);
-                        continue;
-                    }
-                    let explicit_path = path.is_some();
-                    let Some(path) = path
-                        .as_deref()
-                        .map(SessionFile::resolve_path)
-                        .or_else(|| self.settings.session_path.clone())
-                    else {
-                        messages.push(NO_ACTIVE_SESSION_MESSAGE.to_string());
-                        continue;
-                    };
-                    log::info!(
-                        "Saving session before quit: path={} explicit={}",
-                        path.display(),
-                        explicit_path,
-                    );
-                    match self.save_session_to_path(path) {
-                        Ok(()) => {
-                            log::info!("Session saved before quit");
-                            self.exit = true;
-                        }
-                        Err(e) => {
-                            log::warn!("Failed to save session before quit: {e}");
-                            messages.push(format!("Failed to save session: {e}"));
-                        }
-                    }
-                }
-
                 Action::Navigate(NavigationAction::Scroll(scroll)) => {
                     render_events.extend(self.scroll_track(self.focused, scroll)?);
                 }

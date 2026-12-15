@@ -11,14 +11,10 @@
 - Test comprehensively, including edge cases, race conditions, and stress tests.
 - Pay attention to what facilities already exist for testing, and aim to reuse them.
 - Getting the details right is really important!
-- **Never** use title case in headings and titles. Always use sentence case.
-- Always use the Oxford comma.
 
 ## Code preference
 
 - Use Rust 2024 edition.
-- Agents must **never** write or rewrite human-readable text in the project unless the user explicitly requests that writing. This includes key binding and command descriptions, help text, UI copy, documentation, and code comments (`//`, `///`, and `//!`). A request to implement or refactor a feature does not grant permission to write its descriptions. Preserve existing wording and ask the user for any missing text.
-- If you see comments that are not informative on top of the existing code (e.g. variable names, function names), prompt the user if they can be deleted. Otherwise don't delete exisiting comments (they may be human written).
 - **Builder patterns** for complex construction 
 - **Type states** encoded in generics when state transitions matter
 - Prefer keeping simple one-off logic at the call site instead of creating small helper functions that only wrap a single operation.
@@ -44,8 +40,14 @@
 
 ## Documentation
 
-- `doc/src` is the user-facing mdBook. `doc/src/SUMMARY.md` defines the chapter tree; every page must be listed there.
-- `doc/dev` is developer-only: the architecture, design notes, feedback, and the MCP tool reference. It is not part of the mdBook, and pages in `doc/src` must not link into it.
+- Agents must **never** write or rewrite human-readable text in the project unless the user explicitly requests that writing. This includes, code comments (`//`, `///`, and `//!`), key binding and command descriptions, help text, UI copy, documentation, and . A request to implement or refactor a feature does not grant permission to write its descriptions. Preserve existing wording and ask the user for any missing text.
+- If you see comments that are not informative on top of the existing code (e.g. variable names, function names), prompt the user if they can be deleted. Otherwise don't delete exisiting comments (they may be human written).
+- `doc/src` is the user-facing documentation built by mdBook.
+- `doc/src/guide/generated` are generated from code and not manually written, using `cargo xtask docs` from description strings in `crates/gv-viewer/src/{command,search,bindings}.rs`. Review those strings alongside the generated tables and report findings at the source. An audit alone does not authorize rewriting the text.
+- If a user explicitly requested documentation of designs, `doc/dev` is a developer-only folder to save the design notes. It is not part of the user-facing documentation, and pages in `doc/src` must not link into it.
+- Comment on dependency choices when non-obvious; example: "Disable punycode parsing since we only access well-known domains".
+- **Never** use title case in headings and titles. Always use sentence case.
+- Always use the Oxford comma.
 
 ## Testing practices
 
@@ -58,7 +60,6 @@ Always use `cargo nextest run` to run unit and integration tests. For doctests, 
 ### Workspace dependencies
 
 - All versions managed in root `Cargo.toml` `[workspace.dependencies]`.
-- Comment on dependency choices when non-obvious; example: "Disable punycode parsing since we only access well-known domains".
 
 ### Key dependencies
 - **noodles**: Bioinformatics library.

@@ -257,7 +257,6 @@ area shares these items:
 | `:q` | Quit. If any track is modified: `peaks.bed has unsaved changes. Use :w, or :q! to quit without writing.` |
 | `:q!` | Quit without writing. |
 | `:ws [name\|path]` | Save the session (the old `:w`). |
-| `:wsq [name\|path]` | Save the session and quit (the old `:wq`). It refuses like `:q` while tracks are modified. |
 | `:new` | Create an untitled BED track below the focused track and focus it, in normal mode, as vim's `:new` does. With the reference focused, the new track goes last among the file tracks. |
 
 - **`:bd` and `:bd!` are removed.**
@@ -495,7 +494,7 @@ Each phase builds and runs on its own.
 7. **Docs.**
    - `doc/src/usage.md`: modes, focus keys, the normal-mode word motions per track, insert
      keys, the track menu, commands, and the vim comparison table.
-   - `doc/src/session.md`: the `:ws`/`:wsq` changes.
+   - `doc/src/session.md`: the `:ws` changes.
 
 ## 4. Verification
 

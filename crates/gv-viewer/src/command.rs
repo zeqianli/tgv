@@ -4,40 +4,12 @@ use gv_core::{message::AlignmentDisplayOption, reference::Reference, settings::e
 
 commands! {
     Quit("q") {
-        description: "Quit. This is blocked if there is unsaved track edits. ",
+        description: "Quit. Blocked if there is unsaved track edits.",
         handler: Simple(SessionAction::Quit),
     }
     ForceQuit("q!") {
-        description: "Quit and discard unsaved track changes.",
+        description: "Quit and discard unsaved track edites.",
         handler: Simple(SessionAction::ForceQuit),
-    }
-    Write("w") {
-        description: "Save the editted BED track in focus to a local path.",
-        examples: [":w ./peaks.bed"],
-        handler: OptionalPath(SessionAction::WriteTrack),
-    }
-    WriteAndQuit("wq") {
-        description: "Write the focused track as with `:w`, then quit if no changes remain unsaved.",
-        handler: OptionalPath(SessionAction::WriteAndQuit),
-    }
-    SaveSession("ws") {
-        description: "Save the session by name or path. Omit the argument to update the active session.",
-        examples: [":ws brca", ":ws ./brca.toml"],
-        handler: OptionalSession(SessionAction::SaveSession),
-    }
-    SaveAndQuit("wsq") {
-        description: "Save the session as with `:ws`, then quit if no track changes remain unsaved.",
-        examples: [":wsq brca"],
-        handler: OptionalSession(SessionAction::SaveAndQuit),
-    }
-    New("new") {
-        description: "Create an untitled BED track below the focused track and focus it.",
-        handler: Simple(TrackAction::NewBedTrack),
-    }
-    Open("open", "e") {
-        description: "Open one or more files as tracks. Quote paths that contain spaces.",
-        examples: [":e reads.bam 'my peaks.bed'"],
-        handler: Paths(TrackAction::OpenFiles),
     }
     Contigs("ls") {
         description: "Open the contig list.",
@@ -62,6 +34,31 @@ commands! {
         description: "Restore the default display for all alignment tracks.",
         handler: Simple(TrackAction::SetAlignmentOption(vec![])),
     }
+    Write("w") {
+        description: "Save the editted BED track in focus. If a local path is not provided, overwrite the original BED file.",
+        examples: [":w", ":w ./peaks.bed"],
+        handler: OptionalPath(SessionAction::WriteTrack),
+    }
+    WriteAndQuit("wq") {
+        description: "Save the editted BED track in focus and quit. If a local path is not provided, overwrite the original BED file.",
+        examples: [":wq", ":wq ./peaks.bed"],
+        handler: OptionalPath(SessionAction::WriteAndQuit),
+    }
+    SaveSession("ws") {
+        description: "Save the session by name or path. Omit the argument to update the active session.",
+        examples: [":ws brca", ":ws ./brca.toml"],
+        handler: OptionalSession(SessionAction::SaveSession),
+    }
+    New("new") {
+        description: "Create an untitled BED track below the focused track and focus it.",
+        handler: Simple(TrackAction::NewBedTrack),
+    }
+    Open("open", "e") {
+        description: "Open one or more files as tracks. Quote paths that contain spaces.",
+        examples: [":e reads.bam 'my peaks.bed'"],
+        handler: Paths(TrackAction::OpenFiles),
+    }
+
 }
 
 enum Handler {
@@ -185,8 +182,8 @@ mod tests {
     #[case("ws", Some(vec![Action::Session(SessionAction::SaveSession(None))]))]
     #[case("ws session-name", Some(vec![Action::Session(SessionAction::SaveSession(Some("session-name".to_string())))]))]
     #[case("ws /tmp/test.toml", Some(vec![Action::Session(SessionAction::SaveSession(Some("/tmp/test.toml".to_string())))]))]
-    #[case("wsq", Some(vec![Action::Session(SessionAction::SaveAndQuit(None))]))]
-    #[case("wsq session-name", Some(vec![Action::Session(SessionAction::SaveAndQuit(Some("session-name".to_string())))]))]
+    #[case("wsq", None)]
+    #[case("wsq session-name", None)]
     #[case("new", Some(vec![Action::Track(TrackAction::NewBedTrack)]))]
     #[case("paired", Some(vec![Action::Track(TrackAction::SetAlignmentOption(vec![AlignmentDisplayOption::ViewAsPairs]))]))]
     #[case("CLEAR", Some(vec![Action::Track(TrackAction::SetAlignmentOption(vec![]))]))]
@@ -206,5 +203,46 @@ mod tests {
     #[case("opena.bam", None)]
     fn test_command_parse(#[case] input: &str, #[case] expected: Option<Vec<Action>>) {
         assert_eq!(parse(input).ok(), expected);
+    }
+}
+
+#[cfg(test)]
+mod documented_input {
+    use super::{Command, parse};
+    use crate::{
+        keyboard::test_support::{state, submit_example},
+        keys::Mode,
+    };
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::normal(Mode::Normal)]
+    #[case::insert(Mode::Insert(1))]
+    fn command_examples(#[case] origin: Mode) {
+        let state = state(1);
+        for command in Command::ALL {
+            let spec = command.spec();
+            let fallback = match command {
+                Command::ForceChangeReference => format!(":{} hg19", spec.name),
+                _ => format!(":{}", spec.name),
+            };
+            let examples = if spec.examples.is_empty() {
+                &[fallback.as_str()][..]
+            } else {
+                spec.examples
+            };
+            for example in examples {
+                let text = example.strip_prefix(':').expect(example);
+                let name = text.split_whitespace().next().expect(example);
+                assert!(spec.matches(name), "{example}");
+                let actions = parse(text).expect(example);
+                assert!(!actions.is_empty(), "{example}");
+                submit_example(&state, origin, example, actions.clone());
+                for alias in spec.names().filter(|&alias| alias != name) {
+                    let alternate = format!(":{alias}{}", &text[name.len()..]);
+                    submit_example(&state, origin, &alternate, actions.clone());
+                }
+            }
+        }
     }
 }

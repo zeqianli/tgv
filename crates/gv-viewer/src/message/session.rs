@@ -10,7 +10,6 @@ pub enum SessionAction {
     Quit,
     ForceQuit,
     SaveSession(Option<String>),
-    SaveAndQuit(Option<String>),
     WriteTrack(Option<String>),
     WriteAndQuit(Option<String>),
 }
