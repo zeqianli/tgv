@@ -4,6 +4,8 @@ pub mod contig_header;
 pub mod cytoband;
 pub mod error;
 pub use error::Error;
+mod format_macros;
+pub mod formats;
 pub mod hgvs;
 pub mod intervals;
 pub mod logging;

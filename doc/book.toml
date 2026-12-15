@@ -2,3 +2,6 @@
 title = "tgv Documentation"
 authors = ["Zeqian Li"]
 language = "en"
+
+[output.html]
+additional-css = ["theme/custom.css"]

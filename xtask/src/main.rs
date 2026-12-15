@@ -1,4 +1,5 @@
 mod cli;
+mod formats;
 
 use clap::Parser;
 use gv_viewer::{
@@ -183,6 +184,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("search", search_table()?),
         ("cli-options", cli_docs.options),
         ("cli-subcommands", cli_docs.subcommands),
+        ("formats", formats::render()?),
     ];
     let mut stale = Vec::new();
     for (name, table) in tables {

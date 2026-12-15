@@ -4,6 +4,7 @@ use super::variant::{VariantSchema, VariantTable};
 use crate::{
     alignment::is_url,
     error::Error,
+    formats::FileFormat,
     intervals::Region,
     object_storage::{S3Object, index_contigs, read_csi_index, read_tabix_or_csi_index},
 };
@@ -56,11 +57,12 @@ impl PlainVcf {
     async fn open_remote(object: &S3Object, operator: &Operator) -> Result<Self, Error> {
         const READ: &str = "read the VCF";
         let bytes = Cursor::new(object.read_all(operator, READ).await?);
-        let lines: Box<dyn BufRead> = if is_bgzipped_vcf(&object.url) {
-            Box::new(bgzf::io::Reader::new(bytes))
-        } else {
-            Box::new(bytes)
-        };
+        let lines: Box<dyn BufRead> =
+            if FileFormat::from_path(&object.url) == Some(FileFormat::BgzippedVcf) {
+                Box::new(bgzf::io::Reader::new(bytes))
+            } else {
+                Box::new(bytes)
+            };
         Self::parse(&object.url, vcf::io::Reader::new(lines)).map_err(|error| match error {
             Error::FileIOError(source) => object.read_error(READ)(source),
             error => error,
@@ -408,31 +410,32 @@ impl VariantRepositoryEnum {
         if is_url(path) {
             return Self::new_remote(path).await;
         }
-        let lower = path.to_lowercase();
         let has_index = |extension: &str| Path::new(&format!("{path}.{extension}")).exists();
-        if lower.ends_with(".bcf") {
-            return Ok(Self::Bcf(Bcf::open(path)?));
+        match FileFormat::from_path(path) {
+            Some(FileFormat::Bcf) => Ok(Self::Bcf(Bcf::open(path)?)),
+            Some(FileFormat::BgzippedVcf) if has_index("tbi") || has_index("csi") => {
+                Ok(Self::IndexedVcf(IndexedVcf::open(path)?))
+            }
+            _ => Ok(Self::Vcf(PlainVcf::open(path)?)),
         }
-        if is_bgzipped_vcf(path) && (has_index("tbi") || has_index("csi")) {
-            return Ok(Self::IndexedVcf(IndexedVcf::open(path)?));
-        }
-        Ok(Self::Vcf(PlainVcf::open(path)?))
     }
 
     async fn new_remote(url: &str) -> Result<Self, Error> {
         let object = S3Object::parse(url)?;
         let operator = object.operator().await?;
-        if url.to_lowercase().ends_with(".bcf") {
-            return Ok(Self::RemoteBcf(RemoteBcf::open(object, operator).await?));
+        match FileFormat::from_path(url) {
+            Some(FileFormat::Bcf) => Ok(Self::RemoteBcf(RemoteBcf::open(object, operator).await?)),
+            Some(FileFormat::BgzippedVcf) => {
+                if let Some(index) = read_tabix_or_csi_index(&object, &operator).await? {
+                    Ok(Self::RemoteIndexedVcf(
+                        RemoteIndexedVcf::open(object, operator, index).await?,
+                    ))
+                } else {
+                    Ok(Self::Vcf(PlainVcf::open_remote(&object, &operator).await?))
+                }
+            }
+            _ => Ok(Self::Vcf(PlainVcf::open_remote(&object, &operator).await?)),
         }
-        if is_bgzipped_vcf(url)
-            && let Some(index) = read_tabix_or_csi_index(&object, &operator).await?
-        {
-            return Ok(Self::RemoteIndexedVcf(
-                RemoteIndexedVcf::open(object, operator, index).await?,
-            ));
-        }
-        Ok(Self::Vcf(PlainVcf::open_remote(&object, &operator).await?))
     }
 
     pub fn path(&self) -> &str {
@@ -478,12 +481,6 @@ impl VariantRepositoryEnum {
             Self::RemoteBcf(file) => file.read_variants(region, contig_name).await,
         }
     }
-}
-
-/// Whether the path names a bgzipped VCF, which an index can make readable by region.
-fn is_bgzipped_vcf(path: &str) -> bool {
-    let lower = path.to_lowercase();
-    lower.ends_with(".vcf.gz") || lower.ends_with(".vcf.bgz")
 }
 
 /// Lists the `##contig` header lines, with their lengths when declared.

@@ -4,12 +4,10 @@ use crate::{
 };
 use gv_core::{
     alignment::is_url,
+    formats::FileFormat,
     message::Movement,
     prelude::*,
-    settings::{
-        AlignmentPath, BED_EXTENSIONS, BackendType, BamSource, CramReference, VARIANT_EXTENSIONS,
-        WIG_EXTENSIONS, expand_tilde,
-    },
+    settings::{AlignmentPath, BackendType, BamSource, CramReference, expand_tilde},
     tracks::UcscHost,
 };
 use serde::{Deserialize, Serialize};
@@ -136,44 +134,53 @@ impl TryFrom<SessionFile> for Settings {
         let mut file_paths = Vec::new();
 
         for track in session.tracks {
-            let lower = track.path.to_lowercase();
-            let has_extension =
-                |extensions: &[&str]| extensions.iter().any(|ext| lower.ends_with(ext));
-            if lower.ends_with(".bam") {
-                let index = track.index.unwrap_or_else(|| format!("{}.bai", track.path));
-                file_paths.push(FilePath::AlignmentPath(AlignmentPath::Bam {
-                    source: if is_url(&track.path) {
-                        BamSource::S3
-                    } else {
-                        BamSource::Local
-                    },
-                    path: track.path,
-                    index,
-                }));
-            } else if lower.ends_with(".cram") {
-                let crai = track
-                    .index
-                    .unwrap_or_else(|| format!("{}.crai", track.path));
-                let reference = match track.reference {
-                    Some(path) => CramReference::Fasta {
-                        index: track
-                            .reference_index
-                            .unwrap_or_else(|| format!("{path}.fai")),
-                        path,
-                    },
-                    None => CramReference::Genome,
-                };
-                file_paths.push(FilePath::AlignmentPath(AlignmentPath::Cram {
-                    path: track.path,
-                    crai,
-                    reference,
-                }));
-            } else if has_extension(&VARIANT_EXTENSIONS) {
-                file_paths.push(FilePath::VariantPath(track.path));
-            } else if has_extension(&BED_EXTENSIONS) {
-                file_paths.push(FilePath::BedPath(track.path));
-            } else if has_extension(&WIG_EXTENSIONS) {
-                file_paths.push(FilePath::WigPath(track.path));
+            match FileFormat::from_path(&track.path) {
+                Some(FileFormat::Bam) => {
+                    let index = track.index.unwrap_or_else(|| format!("{}.bai", track.path));
+                    file_paths.push(FilePath::AlignmentPath(AlignmentPath::Bam {
+                        source: if is_url(&track.path) {
+                            BamSource::S3
+                        } else {
+                            BamSource::Local
+                        },
+                        path: track.path,
+                        index,
+                    }));
+                }
+                Some(FileFormat::Cram) => {
+                    let crai = track
+                        .index
+                        .unwrap_or_else(|| format!("{}.crai", track.path));
+                    let reference = match track.reference {
+                        Some(path) => CramReference::Fasta {
+                            index: track
+                                .reference_index
+                                .unwrap_or_else(|| format!("{path}.fai")),
+                            path,
+                        },
+                        None => CramReference::Genome,
+                    };
+                    file_paths.push(FilePath::AlignmentPath(AlignmentPath::Cram {
+                        path: track.path,
+                        crai,
+                        reference,
+                    }));
+                }
+                Some(FileFormat::Vcf | FileFormat::BgzippedVcf | FileFormat::Bcf) => {
+                    file_paths.push(FilePath::VariantPath(track.path));
+                }
+                Some(FileFormat::Bed | FileFormat::BgzippedBed | FileFormat::BigBed) => {
+                    file_paths.push(FilePath::BedPath(track.path));
+                }
+                Some(
+                    FileFormat::BigWig
+                    | FileFormat::BedGraph
+                    | FileFormat::BgzippedBedGraph
+                    | FileFormat::Wiggle,
+                ) => {
+                    file_paths.push(FilePath::WigPath(track.path));
+                }
+                Some(FileFormat::Fasta | FileFormat::TwoBit) | None => {}
             }
         }
 

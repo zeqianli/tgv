@@ -6,5 +6,6 @@ publish = false
 
 [dependencies]
 clap.workspace = true
+gv-core.workspace = true
 gv-viewer.workspace = true
 tgv = { workspace = true, default-features = false }
