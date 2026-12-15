@@ -1,3 +1,4 @@
+pub mod bindings;
 pub mod colors;
 pub mod command;
 pub mod error;

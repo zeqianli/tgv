@@ -1,4 +1,5 @@
 use crate::{
+    bindings::{Contig, Line},
     keys::{Key, KeyCode, Mode, PendingKeys},
     message::{Action, InputAction, Movement, NavigationAction},
     viewer::Scene,
@@ -94,47 +95,31 @@ impl KeyboardState {
         key_event: Key,
         state: &State,
     ) -> Result<Vec<Action>, crate::Error> {
-        match key_event.code {
-            KeyCode::Enter if state.contig_header.contigs.is_empty() => Ok(vec![]),
-            KeyCode::Enter => Ok(vec![
-                Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-                Action::Input(InputAction::SwitchScene(Scene::Main)),
-                Movement::ContigIndex(self.contig_list_cursor).into(),
-            ]),
-
-            KeyCode::Esc => Ok(vec![
-                Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-                Action::Input(InputAction::SwitchScene(Scene::Main)),
-            ]),
-
-            KeyCode::Char('j') | KeyCode::Down => {
-                let index = usize::min(
-                    self.contig_list_cursor.saturating_add(1),
-                    state.contig_header.contigs.len().saturating_sub(1),
-                );
-                Ok(vec![Action::Navigate(NavigationAction::SelectContig(
-                    index,
-                ))])
+        let Some(binding) = Contig::lookup(&[key_event.code.into()]) else {
+            return Ok(Vec::new());
+        };
+        let len = state.contig_header.contigs.len();
+        let delta = match binding {
+            Contig::Jump if len == 0 => return Ok(Vec::new()),
+            Contig::Jump | Contig::Cancel => {
+                let mut actions = vec![
+                    InputAction::SwitchInputMode(self.shown_mode().into()).into(),
+                    InputAction::SwitchScene(Scene::Main).into(),
+                ];
+                if binding == Contig::Jump {
+                    actions.push(Movement::ContigIndex(self.contig_list_cursor).into());
+                }
+                return Ok(actions);
             }
-            KeyCode::Char('k') | KeyCode::Up => Ok(vec![Action::Navigate(
-                NavigationAction::SelectContig(self.contig_list_cursor.saturating_sub(1)),
-            )]),
-
-            KeyCode::Char('}') => {
-                let index = usize::min(
-                    self.contig_list_cursor.saturating_add(30),
-                    state.contig_header.contigs.len().saturating_sub(1),
-                );
-                Ok(vec![Action::Navigate(NavigationAction::SelectContig(
-                    index,
-                ))])
-            }
-
-            KeyCode::Char('{') => Ok(vec![Action::Navigate(NavigationAction::SelectContig(
-                self.contig_list_cursor.saturating_sub(30),
-            ))]),
-            _ => Ok(vec![]),
-        }
+            Contig::Move(delta) => delta,
+        };
+        let index = self
+            .contig_list_cursor
+            .saturating_add_signed(delta)
+            .min(len.saturating_sub(1));
+        Ok(vec![Action::Navigate(NavigationAction::SelectContig(
+            index,
+        ))])
     }
 
     /// Edit the command line, shared by command and search mode. Enter submits the line to
@@ -144,45 +129,42 @@ impl KeyboardState {
         key_event: Key,
         submit: fn(&str) -> Result<Vec<Action>, crate::Error>,
     ) -> Result<Vec<Action>, crate::Error> {
-        match key_event.code {
-            KeyCode::Esc | KeyCode::Enter => {
+        match Line::lookup(&[key_event.code.into()]) {
+            Some(binding @ (Line::Cancel | Line::Submit)) => {
                 let mut actions = vec![
                     InputAction::ClearAllKeyRegisters.into(),
                     InputAction::SwitchInputMode(self.shown_mode().into()).into(),
                 ];
-                if key_event.code == KeyCode::Enter {
+                if binding == Line::Submit {
                     match submit(&self.command) {
                         Ok(submitted) => actions.extend(submitted),
                         Err(error) => actions.push(Action::message(error.to_string())),
                     }
                 }
-                Ok(actions)
+                return Ok(actions);
             }
-            KeyCode::Char(c) => {
-                self.command.insert(self.command_cursor, c);
-                self.command_cursor += 1;
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
-            }
-            KeyCode::Backspace => {
-                if self.command_cursor > 0 {
-                    self.command.remove(self.command_cursor - 1);
-                    self.command_cursor -= 1;
+            Some(binding @ (Line::Backspace | Line::Left)) => {
+                if let Some(c) = self.command[..self.command_cursor].chars().next_back() {
+                    self.command_cursor -= c.len_utf8();
+                    if binding == Line::Backspace {
+                        self.command.remove(self.command_cursor);
+                    }
                 }
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
             }
-            KeyCode::Left => {
-                self.command_cursor = self.command_cursor.saturating_sub(1);
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
+            Some(Line::Right) => {
+                if let Some(c) = self.command[self.command_cursor..].chars().next() {
+                    self.command_cursor += c.len_utf8();
+                }
             }
-            KeyCode::Right => {
-                self.command_cursor = self
-                    .command_cursor
-                    .saturating_add(1)
-                    .clamp(0, self.command.len());
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
+            None => {
+                let KeyCode::Char(c) = key_event.code else {
+                    return Err(crate::Error::InvalidCommandKey(key_event));
+                };
+                self.command.insert(self.command_cursor, c);
+                self.command_cursor += c.len_utf8();
             }
-            _ => Err(crate::Error::InvalidCommandKey(key_event)),
         }
+        Ok(vec![InputAction::CommandChanged.into()])
     }
 
     pub fn handle_key_event(

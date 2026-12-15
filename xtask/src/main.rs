@@ -1,11 +1,15 @@
 use clap::Parser;
-use gv_viewer::command::{self, Command};
+use gv_viewer::{
+    bindings::{Binding, BindingAction, Contig, Insert, Line, Normal, Shared},
+    command::{self, Command, SearchForm},
+    keys::{Key, KeyCode},
+};
 use std::{error::Error, fmt::Write, fs, io, path::Path};
 
 #[derive(Parser)]
 #[command(name = "cargo xtask")]
 enum Task {
-    #[command(about = "Generate the command mode reference")]
+    #[command(about = "Generate the commands and keyboard reference")]
     Docs {
         #[arg(long, help = "Check the committed reference without writing files")]
         check: bool,
@@ -70,28 +74,127 @@ fn command_table() -> Result<String, Box<dyn Error>> {
     Ok(table)
 }
 
+fn shortcut(keys: &[Key]) -> String {
+    let mut text = String::new();
+    for key in keys {
+        if key.modifiers.control {
+            text.push_str("Ctrl-");
+        }
+        if key.modifiers.shift {
+            text.push_str("Shift-");
+        }
+        match key.code {
+            KeyCode::Char(' ') => text.push_str("Space"),
+            code => text.push_str(&code.to_string()),
+        }
+        if key.modifiers.control && keys.len() > 1 {
+            text.push(' ');
+        }
+    }
+    text
+}
+
+fn key_table<T: BindingAction>(
+    bindings: &[Binding<T>],
+    shared: &[Binding<Shared>],
+) -> Result<String, Box<dyn Error>> {
+    let mut table = String::from("| Keys | Action |\n|---|---|\n");
+    let mut seen: Vec<&[Key]> = Vec::new();
+    let rows = bindings
+        .iter()
+        .map(|b| (b.keys, b.action.description()))
+        .chain(shared.iter().map(|b| (b.keys, b.action.description())));
+    for (keys, description) in rows {
+        let mut labels = Vec::new();
+        for &sequence in keys {
+            let label = shortcut(sequence);
+            if description.trim().is_empty() {
+                return Err(format!("Missing description for {label}").into());
+            }
+            for previous in &seen {
+                if sequence.starts_with(previous) || previous.starts_with(sequence) {
+                    return Err(format!(
+                        "Conflicting shortcuts {} and {label}",
+                        shortcut(previous)
+                    )
+                    .into());
+                }
+            }
+            seen.push(sequence);
+            labels.push(format!("`{label}`"));
+        }
+        writeln!(
+            table,
+            "| {} | {} |",
+            labels.join(", ").replace('|', "\\|"),
+            description.replace('|', "\\|")
+        )?;
+    }
+    Ok(table)
+}
+
+fn search_table() -> Result<String, Box<dyn Error>> {
+    let mut table = String::from("| Search | Action | Example |\n|---|---|---|\n");
+    for spec in SearchForm::ALL {
+        let (form, _) = SearchForm::parse(spec.example)?;
+        if form != spec.form {
+            return Err(format!(
+                "Example /{} parsed as {form:?}, expected {:?}",
+                spec.example, spec.form
+            )
+            .into());
+        }
+        writeln!(
+            table,
+            "| `/{}` | {} | `/{}` |",
+            spec.syntax, spec.description, spec.example
+        )?;
+    }
+    Ok(table)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let Task::Docs { check } = Task::parse();
-    let relative = "doc/src/guide/generated/commands.md";
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let directory = "doc/src/guide/generated";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join(relative);
-    let table = command_table()?;
-    match fs::read(&path) {
-        Ok(bytes) if bytes == table.as_bytes() => {
-            println!("{relative} is up to date");
-            return Ok(());
+        .join(directory);
+    let tables = [
+        ("commands", command_table()?),
+        ("normal", key_table(Normal::ALL, Shared::ALL)?),
+        ("insert", key_table(Insert::ALL, Shared::ALL)?),
+        ("contigs", key_table(Contig::ALL, &[])?),
+        ("line", key_table(Line::ALL, &[])?),
+        ("search", search_table()?),
+    ];
+    let mut stale = Vec::new();
+    for (name, table) in tables {
+        let path = root.join(format!("{name}.md"));
+        let relative = format!("{directory}/{name}.md");
+        match fs::read(&path) {
+            Ok(bytes) if bytes == table.as_bytes() => continue,
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(format!("Cannot read {relative}: {error}").into());
+            }
+            _ => {}
         }
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            return Err(format!("Cannot read {relative}: {error}").into());
+        if check {
+            stale.push(relative);
+        } else {
+            fs::create_dir_all(&root)?;
+            fs::write(path, table)?;
+            println!("Updated {relative}");
         }
-        _ => {}
+    }
+    if !stale.is_empty() {
+        return Err(format!(
+            "Missing or outdated files: {}. Run `cargo xtask docs`.",
+            stale.join(", ")
+        )
+        .into());
     }
     if check {
-        return Err(format!("{relative} is missing or outdated. Run `cargo xtask docs`.").into());
+        println!("Command and keyboard references are up to date");
     }
-    fs::create_dir_all(path.parent().unwrap())?;
-    fs::write(path, table)?;
-    println!("Updated {relative}");
     Ok(())
 }

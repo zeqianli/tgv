@@ -15,20 +15,14 @@ pub fn render_console(
     } else {
         ':'
     };
-    let before_cursor: String = keyboard_state
+    let (before_cursor, after_cursor) = keyboard_state
         .command
-        .chars()
-        .take(keyboard_state.command_cursor)
-        .collect();
+        .split_at(keyboard_state.command_cursor);
     let x = area.x + 4.0;
     let cursor_x = x + TextContext::default()
         .text(&format!("{prompt}{before_cursor}"))
         .width(window);
-    let cursor_char = keyboard_state
-        .command
-        .chars()
-        .nth(keyboard_state.command_cursor)
-        .unwrap_or(' ');
+    let cursor_char = after_cursor.chars().next().unwrap_or(' ');
     let cursor_width = TextContext::default()
         .text(&cursor_char.to_string())
         .width(window)

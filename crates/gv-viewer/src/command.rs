@@ -216,51 +216,101 @@ pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
     Ok(vec![action])
 }
 
-pub fn parse_search(input: &str) -> Result<Vec<Action>, crate::Error> {
-    let input = input.trim();
-    if let Some((accession, description)) = gv_core::hgvs::split(input) {
-        return Ok(vec![Action::Navigate(NavigationAction::Hgvs {
-            accession: accession.to_string(),
-            description: description.to_string(),
-        })]);
-    }
-    let invalid = || crate::Error::InvalidSearch(input.to_string());
-    if input.is_empty() {
-        return Err(invalid());
-    }
+pub struct SearchSpec {
+    pub form: SearchForm,
+    pub syntax: &'static str,
+    pub description: &'static str,
+    pub example: &'static str,
+}
 
-    // Contig names may contain colons, such as HLA alleles, so the position follows the last one.
-    let (contig, locus) = match input.rsplit_once(':') {
-        Some((contig, locus)) => (Some(contig), locus),
-        None => (None, input),
-    };
-    let target = match parse_locus(locus) {
-        Some(target) => target,
-        None if contig.is_none() => {
-            return Ok(vec![Action::Navigate(NavigationAction::Move(
-                Movement::Gene(input.to_string()),
-            ))]);
+macro_rules! search_forms {
+    ($($form:ident($syntax:literal, $description:literal, $example:literal),)*) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum SearchForm { $($form),* }
+
+        impl SearchForm {
+            pub const ALL: &'static [SearchSpec] = &[$(SearchSpec {
+                form: Self::$form,
+                syntax: $syntax,
+                description: $description,
+                example: $example,
+            }),*];
         }
-        None => return Err(invalid()),
     };
-    let (position, bases) = match target {
-        SearchLocus::Position(position) => (position, None),
-        SearchLocus::Region { start, end } => {
-            if start == 0 || start > end {
-                return Err(invalid());
+}
+
+search_forms! {
+    Position("<position>", "Go to a position on the current contig.", "1000"),
+    ContigPosition("<contig>:<position>", "Go to a position on another contig.", "17:7572659"),
+    Region("<start>-<end>", "Fit a region on the current contig.", "1000-2000"),
+    ContigRegion("<contig>:<start>-<end>", "Fit a region on a named contig.", "chr1:1,000-2,000"),
+    Gene("<gene>", "Go to a gene.", "KRAS"),
+    Hgvs("<accession>:<expression>", "Find an HGVS expression using local annotation data.", "NM_004985.5:c.35G>A"),
+}
+
+pub fn parse_search(input: &str) -> Result<Vec<Action>, crate::Error> {
+    SearchForm::parse(input).map(|(_, actions)| actions)
+}
+
+impl SearchForm {
+    pub fn parse(input: &str) -> Result<(Self, Vec<Action>), crate::Error> {
+        let input = input.trim();
+        if let Some((accession, description)) = gv_core::hgvs::split(input) {
+            return Ok((
+                Self::Hgvs,
+                vec![Action::Navigate(NavigationAction::Hgvs {
+                    accession: accession.to_string(),
+                    description: description.to_string(),
+                })],
+            ));
+        }
+        let invalid = || crate::Error::InvalidSearch(input.to_string());
+        if input.is_empty() {
+            return Err(invalid());
+        }
+
+        // Contig names may contain colons, such as HLA alleles, so the position follows the last one.
+        let (contig, locus) = match input.rsplit_once(':') {
+            Some((contig, locus)) => (Some(contig), locus),
+            None => (None, input),
+        };
+        let target = match parse_locus(locus) {
+            Some(target) => target,
+            None if contig.is_none() => {
+                return Ok((
+                    Self::Gene,
+                    vec![Action::Navigate(NavigationAction::Move(Movement::Gene(
+                        input.to_string(),
+                    )))],
+                ));
             }
-            (start + (end - start) / 2, Some(end - start + 1))
+            None => return Err(invalid()),
+        };
+        let (position, bases) = match target {
+            SearchLocus::Position(position) => (position, None),
+            SearchLocus::Region { start, end } => {
+                if start == 0 || start > end {
+                    return Err(invalid());
+                }
+                (start + (end - start) / 2, Some(end - start + 1))
+            }
+        };
+        let movement = match contig {
+            Some(contig) => Movement::ContigNamePosition(contig.to_string(), position),
+            None => Movement::Position(position),
+        };
+        let mut messages = vec![Action::Navigate(NavigationAction::Move(movement))];
+        if let Some(bases) = bases {
+            messages.push(Zoom::Fit { bases }.into());
         }
-    };
-    let movement = match contig {
-        Some(contig) => Movement::ContigNamePosition(contig.to_string(), position),
-        None => Movement::Position(position),
-    };
-    let mut messages = vec![Action::Navigate(NavigationAction::Move(movement))];
-    if let Some(bases) = bases {
-        messages.push(Zoom::Fit { bases }.into());
+        let form = match (contig, bases) {
+            (None, None) => Self::Position,
+            (Some(_), None) => Self::ContigPosition,
+            (None, Some(_)) => Self::Region,
+            (Some(_), Some(_)) => Self::ContigRegion,
+        };
+        Ok((form, messages))
     }
-    Ok(messages)
 }
 
 enum SearchLocus {

@@ -7,6 +7,8 @@ use ratatui::{
     style::{Color, Modifier, Style},
 };
 
+use unicode_width::UnicodeWidthStr;
+
 /// Render the command line for command (`:`) and search (`/`) mode.
 const MIN_AREA_WIDTH: u16 = 2;
 const MIN_AREA_HEIGHT: u16 = 1;
@@ -19,12 +21,9 @@ pub fn render_console(
         return Ok(());
     }
 
-    let cursor_char = buffer
-        .command
-        .chars()
-        .nth(buffer.command_cursor)
-        .unwrap_or(' ');
-    let cursor_char_position = 1usize.saturating_add(buffer.command_cursor);
+    let (before_cursor, after_cursor) = buffer.command.split_at(buffer.command_cursor);
+    let cursor_char = after_cursor.chars().next().unwrap_or(' ');
+    let cursor_char_position = 1 + before_cursor.width();
     let cursor_char_style = Style::default().bg(Color::Red);
 
     buf.set_stringn(
@@ -47,7 +46,7 @@ pub fn render_console(
             area.x + cursor_char_position as u16,
             area.y,
             cursor_char.to_string(),
-            1,
+            area.width as usize - cursor_char_position,
             cursor_char_style,
         );
     }

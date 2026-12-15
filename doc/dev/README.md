@@ -6,9 +6,23 @@ Edit the `commands!` declaration in `crates/gv-viewer/src/command.rs`. The first
 name is the primary spelling, followed by any aliases. The handler determines
 which arguments the parser accepts and how the reference shows them.
 
-Run `cargo xtask docs` from the workspace root and include
-`doc/src/guide/generated/commands.md` in the same change. The generator checks
-names and descriptions and parses each example without executing it.
+Define keyboard shortcuts in the `bindings!` declarations in
+`crates/gv-viewer/src/bindings.rs`. Each bracketed sequence is an alternative
+for the same action. Shared bindings apply to both normal and insert modes.
+
+For an action with a numeric parameter, group the shortcuts under one
+declaration such as `@Left(columns: u64)`. Each row supplies the value and
+its key sequences. The interpreter receives the value in `Shared::Left(columns)`,
+and the description uses the same `columns` value. Keep step sizes in these
+rows so changing a shortcut updates both behavior and documentation.
+
+Add search forms to `search_forms!` in the command module and return the
+matching form from the parser.
+
+Run `cargo xtask docs` from the workspace root and include the updated files
+under `doc/src/guide/generated/` in the same change. The generator checks
+for conflicting names and key sequences and parses command and search examples
+without executing them.
 CI runs `cargo xtask docs --check` to detect missing or stale output.
 
 Edit the surrounding guide text in `doc/src/guide/command.md`. Run

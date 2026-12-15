@@ -79,28 +79,7 @@ mode shows the focused track's name at the right of the command row.
 
 ### Normal mode
 
-| Command  | Notes | Example |
-|---------|-------------|---------|
-| `:` | Enter command mode | |
-| `/` | Enter search mode | |
-| `h/j/k/l` or arrow keys | Move left / down / up / right | |
-| `H/J/K/L` | Move left / down / up / right faster | |
-| `w/b` | Beginning of the next / previous feature of the focused track | |
-| `e/ge` | End of the next / previous feature of the focused track | |
-| `W/B/E/gE` | Like `w/b/e/ge`, by genes on the reference and alignments | |
-| `gg/gG` | Scroll to the first / last row of the focused track | |
-| `Ctrl-j` / `Ctrl-k` | Focus the next / previous track. Stops at the first and last tracks. | `3 Ctrl-j` |
-| `Ctrl-w j/k` | The same as `Ctrl-j` / `Ctrl-k` | |
-| `Ctrl-w w/W` | Focus the next / previous track, wrapping around | |
-| `Ctrl-w t/b` | Focus the first / last track | |
-| `i` / `a` | Enter insert mode on the focused BED track. `a` first moves right by one column. | |
-| `z/o` | Zoom in / out | |
-| `s` | Toggle the sidebar | |
-| `u` / `Ctrl-r` | Go back / forward through jumps: searches, contig and gene jumps, cytoband clicks, and agent moves | |
-| `Esc` | Clear a pending count or `g` | |
-| `Ctrl-z` | Suspend tgv to the shell. Resume it with `fg`. | |
-| `Ctrl-c` | Quit, the same as `:q` | |
-| `_number_` + `_movement_` | Move by `_number_` steps | `20h`: left by 20 bases |
+See the [normal mode reference](./guide/command.md#normal-mode) for the full list and examples.
 
 What the word motions move between depends on the focused track:
 
@@ -124,19 +103,7 @@ them.
 Insert mode types no text, so it takes vim's editing keys. Counts come first, as in vim:
 `3x`, `5Space`, `d3l`.
 
-| Command | Notes |
-|---------|-------------|
-| `Space` | Add the bases under the cursor, then move right by one column. Hold it to paint a run. |
-| `Backspace` | Move left by one column, then remove the bases there |
-| `Shift-Backspace` | Move left by one column, then add the bases there: painting to the left |
-| `x` / `Delete` | Remove the bases under the cursor |
-| `X` | Remove the bases left of the cursor, and move onto them |
-| `d` + _motion_ | Remove the bases from the cursor to where the motion goes. `d3l` removes three columns from the cursor; `de` removes through the end of the feature; `dw` removes up to the next feature. |
-| `u` / `Ctrl-r` | Undo / redo the track's last edit step |
-| `h/l`, `H/L`, `w/b/e/ge`, `W/B/E/gE`, `z/o`, arrow keys | Move and zoom as in normal mode. `w/b/e/ge` move between the track's features. |
-| `Ctrl-j` / `Ctrl-k`, `Ctrl-w` keys | Go to normal mode and move the focus |
-| `:` / `/` | Enter command or search mode, then return to insert mode |
-| `Esc` | Clear a pending count or `d`, or go to normal mode |
+See the [insert mode reference](./guide/command.md#insert-mode) for the full list and examples.
 
 - Every command is one undo step, such as `3x` or `de`. A run of `Space`, `Backspace`, and
   `Shift-Backspace` presses is one step, like a run of typed text in vim.
@@ -163,13 +130,7 @@ for the full list of commands, aliases, and examples.
 
 With HGVS data prepared, `/` also accepts RefSeq genomic and transcript expressions, and gene-based coding or protein positions, such as `NC_000012.12:g.25245350`, `NM_004985.5:c.35G>A`, and `KRAS:p.12`. HGVS search uses local hg38 or hg19 data. Loading it takes a few seconds, in the background; a search made while it loads runs once it is ready. Gene searches use the preferred transcript in the configured gene track.
 
-| Command | Notes | Example |
-|---------|-------------|---------|
-| `/_pos_` | Go to position on same contig | `/1000` |
-| `/_contig_:_pos_` | Go to position on specific contig | `/17:7572659` |
-| `/_contig_:_start_-_end_` | Show a region, zoomed to fit. Commas are allowed. | `/chr1:1,000-2,000`, `/1000-2000` |
-| `/_gene_` | Go to `_gene_` | `/KRAS` |
-| `Esc` | Return to normal or insert mode, whichever you came from | |
+See the [search mode reference](./guide/command.md#search-mode) for the full list and examples.
 
 ## Mouse and sidebar
 
