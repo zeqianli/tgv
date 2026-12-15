@@ -5,6 +5,7 @@ use super::{
 use crate::{
     alignment::is_url,
     error::Error,
+    formats::FileFormat,
     intervals::{Region, is_ucsc_data_line},
     object_storage::{
         S3Object, index_contigs, read_local_tabix_or_csi_index, read_tabix_or_csi_index,
@@ -45,11 +46,12 @@ impl PlainBed {
             }
         };
         let file = File::open(path).map_err(failed("open the BED"))?;
-        let lines: Box<dyn BufRead> = if path.to_lowercase().ends_with(".gz") {
-            Box::new(BufReader::new(bgzf::io::Reader::new(file)))
-        } else {
-            Box::new(BufReader::new(file))
-        };
+        let lines: Box<dyn BufRead> =
+            if FileFormat::from_path(path) == Some(FileFormat::BgzippedBed) {
+                Box::new(BufReader::new(bgzf::io::Reader::new(file)))
+            } else {
+                Box::new(BufReader::new(file))
+            };
         Self::parse(path, lines).map_err(|error| match error {
             Error::FileIOError(source) => failed("read the BED")(source),
             error => error,
@@ -59,11 +61,12 @@ impl PlainBed {
     async fn open_remote(object: &S3Object, operator: &Operator) -> Result<Self, Error> {
         const READ: &str = "read the BED";
         let bytes = Cursor::new(object.read_all(operator, READ).await?);
-        let lines: Box<dyn BufRead> = if object.url.to_lowercase().ends_with(".gz") {
-            Box::new(BufReader::new(bgzf::io::Reader::new(bytes)))
-        } else {
-            Box::new(bytes)
-        };
+        let lines: Box<dyn BufRead> =
+            if FileFormat::from_path(&object.url) == Some(FileFormat::BgzippedBed) {
+                Box::new(BufReader::new(bgzf::io::Reader::new(bytes)))
+            } else {
+                Box::new(bytes)
+            };
         Self::parse(&object.url, lines).map_err(|error| match error {
             Error::FileIOError(source) => object.read_error(READ)(source),
             error => error,
@@ -321,29 +324,30 @@ impl BedRepositoryEnum {
         if is_url(path) {
             return Self::new_remote(path).await;
         }
-        let lower = path.to_lowercase();
-        if lower.ends_with(".bb") || lower.ends_with(".bigbed") {
-            return Ok(Self::BigBed(BigBed::open(path)?));
+        match FileFormat::from_path(path) {
+            Some(FileFormat::BigBed) => Ok(Self::BigBed(BigBed::open(path)?)),
+            Some(FileFormat::BgzippedBed) => {
+                if let Some(index) = read_local_tabix_or_csi_index(path)? {
+                    Ok(Self::IndexedBed(IndexedBed::open(path, index)?))
+                } else {
+                    Ok(Self::Bed(PlainBed::open(path)?))
+                }
+            }
+            _ => Ok(Self::Bed(PlainBed::open(path)?)),
         }
-        if lower.ends_with(".gz")
-            && let Some(index) = read_local_tabix_or_csi_index(path)?
-        {
-            return Ok(Self::IndexedBed(IndexedBed::open(path, index)?));
-        }
-        Ok(Self::Bed(PlainBed::open(path)?))
     }
 
     async fn new_remote(url: &str) -> Result<Self, Error> {
-        let lower = url.to_lowercase();
-        if lower.ends_with(".bb") || lower.ends_with(".bigbed") {
+        let format = FileFormat::from_path(url);
+        if format == Some(FileFormat::BigBed) {
             return Err(Error::UnsupportedRemoteFormat {
                 url: url.to_owned(),
-                format: "bigBed",
+                format: FileFormat::BigBed.spec().name,
             });
         }
         let object = S3Object::parse(url)?;
         let operator = object.operator().await?;
-        if lower.ends_with(".gz")
+        if format == Some(FileFormat::BgzippedBed)
             && let Some(index) = read_tabix_or_csi_index(&object, &operator).await?
         {
             return Ok(Self::RemoteIndexedBed(Box::new(

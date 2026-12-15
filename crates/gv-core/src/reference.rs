@@ -1,7 +1,4 @@
-use crate::{
-    error::Error,
-    settings::{FASTA_EXTENSIONS, expand_tilde},
-};
+use crate::{error::Error, formats::FileFormat, settings::expand_tilde};
 use std::path::Path;
 // Added: Embed the CSV content as static bytes
 const DEFAULT_DB_CSV: &[u8] = include_bytes!("resources/defaultDb.csv");
@@ -94,37 +91,38 @@ impl std::str::FromStr for Reference {
             return Ok(Self::UcscAccession(s.to_string()));
         }
 
-        // Reference fasta
-        let lower = s.to_lowercase();
-        if FASTA_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)) {
-            let s = absolute_path(s)?;
-            if !std::path::Path::new(&s).exists() {
-                return Err(Error::IOError(format!(
-                    "Reference genome file {} does not exist",
-                    s
-                )));
-            }
-            if !std::path::Path::new(&format!("{}.fai", s)).exists() {
-                return Err(Error::IOError(format!(
-                    ".fai index file is required for custom reference genome. \nYou can create index by\n   samtools faidx {}.\n(see https://www.htslib.org/doc/samtools-faidx.html)",
-                    s
-                )));
-            }
+        match FileFormat::from_path(s) {
+            Some(FileFormat::Fasta) => {
+                // Reference fasta
+                let s = absolute_path(s)?;
+                if !std::path::Path::new(&s).exists() {
+                    return Err(Error::IOError(format!(
+                        "Reference genome file {} does not exist",
+                        s
+                    )));
+                }
+                if !std::path::Path::new(&format!("{}.fai", s)).exists() {
+                    return Err(Error::IOError(format!(
+                        ".fai index file is required for custom reference genome. \nYou can create index by\n   samtools faidx {}.\n(see https://www.htslib.org/doc/samtools-faidx.html)",
+                        s
+                    )));
+                }
 
-            return Ok(Self::BYOIndexedFasta(s));
-        }
-
-        // 2bit
-        if lower.ends_with(".2bit") {
-            let s = absolute_path(s)?;
-            if !std::path::Path::new(&s).exists() {
-                return Err(Error::IOError(format!(
-                    "2bit reference genome file {} does not exist",
-                    s
-                )));
+                return Ok(Self::BYOIndexedFasta(s));
             }
+            Some(FileFormat::TwoBit) => {
+                // 2bit
+                let s = absolute_path(s)?;
+                if !std::path::Path::new(&s).exists() {
+                    return Err(Error::IOError(format!(
+                        "2bit reference genome file {} does not exist",
+                        s
+                    )));
+                }
 
-            return Ok(Self::BYOTwoBit(s));
+                return Ok(Self::BYOTwoBit(s));
+            }
+            _ => {}
         }
 
         // Check for common names

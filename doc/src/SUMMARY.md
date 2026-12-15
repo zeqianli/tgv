@@ -1,9 +1,13 @@
 # Summary
 
-[Introduction](./introduction.md)
+[Getting started](./index.md)
 
-- [Installation](./installation.md)
+- [Installation](./getting_started/installation.md)
+- [Quick start](./getting_started/quickstart.md)
+
+# Guide
 - [Usage](./usage.md)
-- [The window](./gui.md)
-- [Session files](./session.md)
-- [Local MCP server](./server.md)
+- [Commands](./guide/command.md)
+- [The window](./guide/gui.md)
+- [Session files](./guide/session.md)
+- [Local MCP server](./guide/server.md)

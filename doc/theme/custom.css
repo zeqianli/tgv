@@ -1,0 +1,26 @@
+.format-tables table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.format-tables th,
+.format-tables td {
+    box-sizing: border-box;
+    vertical-align: top;
+    overflow-wrap: break-word;
+}
+
+.format-tables th:nth-child(1),
+.format-tables td:nth-child(1) {
+    width: 24%;
+}
+
+.format-tables th:nth-child(2),
+.format-tables td:nth-child(2) {
+    width: 14%;
+}
+
+.format-tables th:nth-child(3),
+.format-tables td:nth-child(3) {
+    width: 62%;
+}

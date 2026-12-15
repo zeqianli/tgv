@@ -1,169 +1,168 @@
-use crate::message::{Action, NavigationAction, SessionAction, TrackAction};
-use gv_core::{
-    message::{AlignmentDisplayOption, Movement, Zoom},
-    settings::expand_tilde,
-};
+use crate::input_macros::commands;
+use crate::message::{Action, InputAction, SessionAction, TrackAction};
+use gv_core::{message::AlignmentDisplayOption, reference::Reference, settings::expand_tilde};
+
+commands! {
+    Quit("q") {
+        description: "Quit. Blocked if there is unsaved track edits.",
+        handler: Simple(SessionAction::Quit),
+    }
+    ForceQuit("q!") {
+        description: "Quit and discard unsaved track edites.",
+        handler: Simple(SessionAction::ForceQuit),
+    }
+    Contigs("ls") {
+        description: "Open the contig list.",
+        handler: Simple(InputAction::OpenContigList),
+    }
+    ChangeReference("change-reference") {
+        description: "Close all tracks and load a new reference. Save track changes first.",
+        examples: [":change-reference hg19"],
+        handler: Reference(|reference| SessionAction::ChangeReference { reference, force: false }),
+    }
+    ForceChangeReference("change-reference!") {
+        description: "Close all tracks, discard unsaved changes, and load a new reference.",
+        handler: Reference(|reference| SessionAction::ChangeReference { reference, force: true }),
+    }
+    Paired("paired") {
+        ignore_case: true,
+        description: "Show read pairs in all alignment tracks and clear their sorting and filters.",
+        handler: Simple(TrackAction::SetAlignmentOption(vec![AlignmentDisplayOption::ViewAsPairs])),
+    }
+    Clear("clear") {
+        ignore_case: true,
+        description: "Restore the default display for all alignment tracks.",
+        handler: Simple(TrackAction::SetAlignmentOption(vec![])),
+    }
+    Write("w") {
+        description: "Save the editted BED track in focus. If a local path is not provided, overwrite the original BED file.",
+        examples: [":w", ":w ./peaks.bed"],
+        handler: OptionalPath(SessionAction::WriteTrack),
+    }
+    WriteAndQuit("wq") {
+        description: "Save the editted BED track in focus and quit. If a local path is not provided, overwrite the original BED file.",
+        examples: [":wq", ":wq ./peaks.bed"],
+        handler: OptionalPath(SessionAction::WriteAndQuit),
+    }
+    SaveSession("ws") {
+        description: "Save the session by name or path. Omit the argument to update the active session.",
+        examples: [":ws brca", ":ws ./brca.toml"],
+        handler: OptionalSession(SessionAction::SaveSession),
+    }
+    New("new") {
+        description: "Create an untitled BED track below the focused track and focus it.",
+        handler: Simple(TrackAction::NewBedTrack),
+    }
+    Open("open", "e") {
+        description: "Open one or more files as tracks. Quote paths that contain spaces.",
+        examples: [":e reads.bam 'my peaks.bed'"],
+        handler: Paths(TrackAction::OpenFiles),
+    }
+
+}
+
+enum Handler {
+    Simple(fn() -> Action),
+    OptionalPath(fn(Option<String>) -> Action),
+    OptionalSession(fn(Option<String>) -> Action),
+    Paths(fn(Vec<String>) -> Action),
+    Reference(fn(Reference) -> Action),
+}
+
+pub struct CommandSpec {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub ignore_case: bool,
+    pub description: &'static str,
+    pub examples: &'static [&'static str],
+    handler: Handler,
+}
+
+impl CommandSpec {
+    pub fn names(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.name).chain(self.aliases.iter().copied())
+    }
+
+    pub fn matches(&self, name: &str) -> bool {
+        self.names().any(|candidate| {
+            if self.ignore_case {
+                candidate.eq_ignore_ascii_case(name)
+            } else {
+                candidate == name
+            }
+        })
+    }
+
+    pub fn syntax(&self) -> String {
+        let arguments = match self.handler {
+            Handler::Simple(_) => "",
+            Handler::OptionalPath(_) => " [path]",
+            Handler::OptionalSession(_) => " [name-or-path]",
+            Handler::Paths(_) => " <path>…",
+            Handler::Reference(_) => " <reference>",
+        };
+        format!(":{}{arguments}", self.name)
+    }
+}
 
 pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
     let input = input.trim();
-    match input {
-        "q" => return Ok(vec![Action::Session(SessionAction::Quit)]),
-        "q!" => return Ok(vec![Action::Session(SessionAction::ForceQuit)]),
-        "wa" => return Ok(vec![Action::Session(SessionAction::WriteAll)]),
-        "wqa" | "xa" => return Ok(vec![Action::Session(SessionAction::WriteAllAndQuit)]),
-        "new" => return Ok(vec![Action::Track(TrackAction::NewBedTrack)]),
-        _ => {}
-    }
-
-    let expanded = |path: Option<String>| path.map(|path| expand_tilde(&path).into_owned());
-    if let Some(message) = parse_session_command(input, "w", |path| {
-        Action::Session(SessionAction::WriteTrack(expanded(path)))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_session_command(input, "wq", |path| {
-        Action::Session(SessionAction::WriteAndQuit(expanded(path)))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_session_command(input, "ws", |path| {
-        Action::Session(SessionAction::SaveSession(path))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_session_command(input, "wsq", |path| {
-        Action::Session(SessionAction::SaveAndQuit(path))
-    }) {
-        return Ok(vec![message]);
-    }
-
-    if let Some(message) = parse_open_command(input) {
-        return message.map(|message| vec![message]);
-    }
-
-    if input.eq_ignore_ascii_case("clear") || input.eq_ignore_ascii_case("default") {
-        return Ok(vec![Action::Track(TrackAction::SetAlignmentOption(vec![]))]);
-    }
-
-    if input.eq_ignore_ascii_case("paired") {
-        return Ok(vec![Action::Track(TrackAction::SetAlignmentOption(vec![
-            AlignmentDisplayOption::ViewAsPairs,
-        ]))]);
-    }
-
-    Err(crate::Error::UnknownCommand(input.to_string()))
-}
-
-pub fn parse_search(input: &str) -> Result<Vec<Action>, crate::Error> {
-    let input = input.trim();
-    if let Some((accession, description)) = gv_core::hgvs::split(input) {
-        return Ok(vec![Action::Navigate(NavigationAction::Hgvs {
-            accession: accession.to_string(),
-            description: description.to_string(),
-        })]);
-    }
-    let invalid = || crate::Error::InvalidSearch(input.to_string());
-    if input.is_empty() {
-        return Err(invalid());
-    }
-
-    // Contig names may contain colons, such as HLA alleles, so the position follows the last one.
-    let (contig, locus) = match input.rsplit_once(':') {
-        Some((contig, locus)) => (Some(contig), locus),
-        None => (None, input),
-    };
-    let target = match parse_locus(locus) {
-        Some(target) => target,
-        None if contig.is_none() => {
-            return Ok(vec![Action::Navigate(NavigationAction::Move(
-                Movement::Gene(input.to_string()),
-            ))]);
+    let (name, arguments) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
+    let unknown = || crate::Error::UnknownCommand(input.to_owned());
+    let spec = Command::ALL
+        .iter()
+        .map(|command| command.spec())
+        .find(|spec| spec.matches(name))
+        .ok_or_else(unknown)?;
+    let optional = || {
+        if input == name {
+            Ok(None)
+        } else if input[name.len()..].starts_with(' ') {
+            Ok(Some(arguments.trim().to_owned()))
+        } else {
+            Err(unknown())
         }
-        None => return Err(invalid()),
     };
-    let (position, bases) = match target {
-        SearchLocus::Position(position) => (position, None),
-        SearchLocus::Region { start, end } => {
-            if start == 0 || start > end {
+    let split = || {
+        shlex::split(arguments).ok_or_else(|| crate::Error::UnmatchedQuote(arguments.to_owned()))
+    };
+    let action = match spec.handler {
+        Handler::Simple(make) if input == name => make(),
+        Handler::Simple(_) => return Err(unknown()),
+        Handler::OptionalPath(make) => {
+            make(optional()?.map(|path| expand_tilde(&path).into_owned()))
+        }
+        Handler::OptionalSession(make) => make(optional()?),
+        Handler::Paths(make) => {
+            let paths = split()?;
+            if paths.is_empty() {
+                return Err(crate::Error::MissingPaths {
+                    command: name.to_owned(),
+                });
+            }
+            make(
+                paths
+                    .iter()
+                    .map(|path| expand_tilde(path).into_owned())
+                    .collect(),
+            )
+        }
+        Handler::Reference(make) => {
+            let paths = split()?;
+            let invalid = || crate::Error::InvalidReferenceArguments {
+                command: name.to_owned(),
+            };
+            let [path] = paths.as_slice() else {
+                return Err(invalid());
+            };
+            let reference = path.parse::<Reference>()?;
+            if path.trim().is_empty() || !reference.needs_sequence() {
                 return Err(invalid());
             }
-            (start + (end - start) / 2, Some(end - start + 1))
+            make(reference)
         }
     };
-    let movement = match contig {
-        Some(contig) => Movement::ContigNamePosition(contig.to_string(), position),
-        None => Movement::Position(position),
-    };
-    let mut messages = vec![Action::Navigate(NavigationAction::Move(movement))];
-    if let Some(bases) = bases {
-        messages.push(Zoom::Fit { bases }.into());
-    }
-    Ok(messages)
-}
-
-enum SearchLocus {
-    Position(u64),
-    /// 1-based, inclusive.
-    Region {
-        start: u64,
-        end: u64,
-    },
-}
-
-fn parse_locus(locus: &str) -> Option<SearchLocus> {
-    let number = |text: &str| text.trim().replace(',', "").parse::<u64>().ok();
-    match locus.split_once('-') {
-        Some((start, end)) => Some(SearchLocus::Region {
-            start: number(start)?,
-            end: number(end)?,
-        }),
-        None => number(locus).map(SearchLocus::Position),
-    }
-}
-
-fn parse_open_command(input: &str) -> Option<Result<Action, crate::Error>> {
-    let (command, arguments) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
-    if command != "e" && command != "open" {
-        return None;
-    }
-
-    let paths = match shlex::split(arguments) {
-        Some(paths) if !paths.is_empty() => paths,
-        Some(_) => {
-            return Some(Err(crate::Error::MissingPaths {
-                command: command.to_string(),
-            }));
-        }
-        None => {
-            return Some(Err(crate::Error::UnmatchedQuote(arguments.to_string())));
-        }
-    };
-    Some(Ok(Action::Track(TrackAction::OpenFiles(
-        paths
-            .iter()
-            .map(|path| expand_tilde(path).into_owned())
-            .collect(),
-    ))))
-}
-
-fn parse_session_command(
-    input: &str,
-    command: &str,
-    make_message: impl FnOnce(Option<String>) -> Action,
-) -> Option<Action> {
-    if input == command {
-        return Some(make_message(None));
-    }
-
-    input.strip_prefix(command).and_then(|remaining| {
-        let session_name = remaining.strip_prefix(' ')?.trim();
-        Some(make_message(
-            (!session_name.is_empty()).then(|| session_name.to_string()),
-        ))
-    })
+    Ok(vec![action])
 }
 
 #[cfg(test)]
@@ -176,15 +175,15 @@ mod tests {
     #[case("q!", Some(vec![Action::Session(SessionAction::ForceQuit)]))]
     #[case("w", Some(vec![Action::Session(SessionAction::WriteTrack(None))]))]
     #[case("w /tmp/peaks.bed", Some(vec![Action::Session(SessionAction::WriteTrack(Some("/tmp/peaks.bed".to_string())))]))]
-    #[case("wa", Some(vec![Action::Session(SessionAction::WriteAll)]))]
+    #[case("wa", None)]
     #[case("wq", Some(vec![Action::Session(SessionAction::WriteAndQuit(None))]))]
-    #[case("wqa", Some(vec![Action::Session(SessionAction::WriteAllAndQuit)]))]
-    #[case("xa", Some(vec![Action::Session(SessionAction::WriteAllAndQuit)]))]
+    #[case("wqa", None)]
+    #[case("xa", None)]
     #[case("ws", Some(vec![Action::Session(SessionAction::SaveSession(None))]))]
     #[case("ws session-name", Some(vec![Action::Session(SessionAction::SaveSession(Some("session-name".to_string())))]))]
     #[case("ws /tmp/test.toml", Some(vec![Action::Session(SessionAction::SaveSession(Some("/tmp/test.toml".to_string())))]))]
-    #[case("wsq", Some(vec![Action::Session(SessionAction::SaveAndQuit(None))]))]
-    #[case("wsq session-name", Some(vec![Action::Session(SessionAction::SaveAndQuit(Some("session-name".to_string())))]))]
+    #[case("wsq", None)]
+    #[case("wsq session-name", None)]
     #[case("new", Some(vec![Action::Track(TrackAction::NewBedTrack)]))]
     #[case("paired", Some(vec![Action::Track(TrackAction::SetAlignmentOption(vec![AlignmentDisplayOption::ViewAsPairs]))]))]
     #[case("CLEAR", Some(vec![Action::Track(TrackAction::SetAlignmentOption(vec![]))]))]
@@ -205,35 +204,45 @@ mod tests {
     fn test_command_parse(#[case] input: &str, #[case] expected: Option<Vec<Action>>) {
         assert_eq!(parse(input).ok(), expected);
     }
+}
+
+#[cfg(test)]
+mod documented_input {
+    use super::{Command, parse};
+    use crate::{
+        keyboard::test_support::{state, submit_example},
+        keys::Mode,
+    };
+    use rstest::rstest;
 
     #[rstest]
-    #[case("1234", Some(vec![Movement::Position(1234).into()]))]
-    #[case("1,234", Some(vec![Movement::Position(1234).into()]))]
-    #[case("chr1:1000", Some(vec![Movement::ContigNamePosition("chr1".to_string(), 1000).into()]))]
-    #[case("17:7572659", Some(vec![Movement::ContigNamePosition("17".to_string(), 7572659).into()]))]
-    #[case("chr1:1,000-2,000", Some(vec![
-        Movement::ContigNamePosition("chr1".to_string(), 1500).into(),
-        Zoom::Fit { bases: 1001 }.into(),
-    ]))]
-    #[case("100-199", Some(vec![Movement::Position(149).into(), Zoom::Fit { bases: 100 }.into()]))]
-    #[case("HLA-A*01:01:01:01:100", Some(vec![
-        Movement::ContigNamePosition("HLA-A*01:01:01:01".to_string(), 100).into(),
-    ]))]
-    #[case("TP53", Some(vec![Movement::Gene("TP53".to_string()).into()]))]
-    #[case("HLA-A", Some(vec![Movement::Gene("HLA-A".to_string()).into()]))]
-    #[case("", None)]
-    #[case("NM_004985.5:c.35G>A", Some(vec![Action::Navigate(NavigationAction::Hgvs {
-        accession: "NM_004985.5".to_string(),
-        description: "c.35G>A".to_string(),
-    })]))]
-    #[case(" KRAS:p.12 ", Some(vec![Action::Navigate(NavigationAction::Hgvs {
-        accession: "KRAS".to_string(),
-        description: "p.12".to_string(),
-    })]))]
-    #[case("chr1:invalid", None)]
-    #[case("chr1:200-100", None)]
-    #[case("chr1:0-100", None)]
-    fn test_search_parse(#[case] input: &str, #[case] expected: Option<Vec<Action>>) {
-        assert_eq!(parse_search(input).ok(), expected);
+    #[case::normal(Mode::Normal)]
+    #[case::insert(Mode::Insert(1))]
+    fn command_examples(#[case] origin: Mode) {
+        let state = state(1);
+        for command in Command::ALL {
+            let spec = command.spec();
+            let fallback = match command {
+                Command::ForceChangeReference => format!(":{} hg19", spec.name),
+                _ => format!(":{}", spec.name),
+            };
+            let examples = if spec.examples.is_empty() {
+                &[fallback.as_str()][..]
+            } else {
+                spec.examples
+            };
+            for example in examples {
+                let text = example.strip_prefix(':').expect(example);
+                let name = text.split_whitespace().next().expect(example);
+                assert!(spec.matches(name), "{example}");
+                let actions = parse(text).expect(example);
+                assert!(!actions.is_empty(), "{example}");
+                submit_example(&state, origin, example, actions.clone());
+                for alias in spec.names().filter(|&alias| alias != name) {
+                    let alternate = format!(":{alias}{}", &text[name.len()..]);
+                    submit_example(&state, origin, &alternate, actions.clone());
+                }
+            }
+        }
     }
 }

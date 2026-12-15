@@ -43,6 +43,24 @@ impl Action {
     }
 }
 
+impl From<InputAction> for Action {
+    fn from(action: InputAction) -> Self {
+        Self::Input(action)
+    }
+}
+
+impl From<SessionAction> for Action {
+    fn from(action: SessionAction) -> Self {
+        Self::Session(action)
+    }
+}
+
+impl From<TrackAction> for Action {
+    fn from(action: TrackAction) -> Self {
+        Self::Track(action)
+    }
+}
+
 impl From<gv_core::message::Movement> for Action {
     fn from(movement: gv_core::message::Movement) -> Self {
         Action::Navigate(NavigationAction::Move(movement))

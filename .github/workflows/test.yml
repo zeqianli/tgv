@@ -21,6 +21,8 @@ jobs:
         uses: taiki-e/install-action@nextest
       - name: Build the Linux GUI
         run: cargo build -p tgv-gui --locked
+      - name: Check command documentation
+        run: cargo xtask docs --check
       - name: Run unit tests
         run: cargo nextest run --workspace --lib
         env:

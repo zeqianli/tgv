@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+clap.workspace = true
+gv-core.workspace = true
+gv-viewer.workspace = true
+tgv = { workspace = true, default-features = false }

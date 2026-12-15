@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/gv-core", "crates/gv-mcp", "crates/gv-session", "crates/tgv-gui", "crates/gv-viewer", "crates/tgv"]
+members = ["crates/gv-core", "crates/gv-mcp", "crates/gv-session", "crates/tgv-gui", "crates/gv-viewer", "crates/tgv", "xtask"]
 resolver = "3"
 
 [workspace.dependencies]
@@ -51,6 +51,7 @@ gv-core = { path = "crates/gv-core", version = "=0.6.0-rc1" }
 gv-mcp = { path = "crates/gv-mcp", version = "=0.6.0-rc1" }
 gv-session = { path = "crates/gv-session", version = "=0.6.0-rc1" }
 gv-viewer = { path = "crates/gv-viewer", version = "=0.6.0-rc1" }
+tgv = { path = "crates/tgv", version = "=0.6.0-rc1" }
 tgv-gui = { path = "crates/tgv-gui", version = "=0.6.0-rc1" }
 
 [profile.dev]

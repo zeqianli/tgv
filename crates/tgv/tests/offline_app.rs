@@ -308,7 +308,7 @@ async fn offline_sequence_handles_sorting_command() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn offline_sequence_saves_session_and_save_and_quit() {
+async fn offline_sequence_saves_session_then_quits() {
     let args = offline_case_args(
         Some("ncbi.sorted.bam"),
         "-r chr22:33121120 --no-reference --offline",
@@ -333,20 +333,9 @@ async fn offline_sequence_saves_session_and_save_and_quit() {
     let session = SessionFile::from_path(&save_path).unwrap();
     assert_eq!(session.locus, harness.locus());
 
-    let quit_path = temp_dir.path().join("quit-session.toml");
-    harness
-        .handle(vec![Action::Session(SessionAction::SaveAndQuit(Some(
-            quit_path.display().to_string(),
-        )))])
-        .await
-        .unwrap();
-
+    assert!(!harness.app.viewer.exit);
+    harness.handle_command("q").await.unwrap();
     assert!(harness.app.viewer.exit);
-    assert_eq!(
-        harness.app.viewer.settings.session_path,
-        Some(quit_path.clone())
-    );
-    assert!(quit_path.exists());
 
     harness.close().await.unwrap();
 }
@@ -600,7 +589,7 @@ async fn agent_queries_leave_the_view_and_cannot_replace_the_dataset() {
 async fn hgvs_search_reports_unsupported_reference() {
     let args = offline_case_args(None, "-g ecoli --offline --cache-dir tests/data/cache");
     let mut harness = AppHarness::from_args(&args).await.unwrap();
-    let actions = gv_viewer::command::parse_search("NM_004985.5:c.35G>A").unwrap();
+    let actions = gv_viewer::search::parse("NM_004985.5:c.35G>A").unwrap();
     harness.handle(actions).await.unwrap();
     assert!(
         harness

@@ -1,3 +1,4 @@
+use crate::bindings::{Insert, Normal, NormalAndInsert, starts_sequence};
 use crate::keyboard::InputMode;
 use crate::message::{
     Action, ColumnSpan, CursorAfter, Direction, EditAction, FocusMove, InputAction, Motion,
@@ -80,26 +81,16 @@ impl From<KeyCode> for Key {
     }
 }
 
-const LARGE_HORIZONTAL_STEP: u64 = 30;
-const LARGE_VERTICAL_STEP: usize = 30;
-const ZOOM_STEP: u64 = 2;
-
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Mode {
     Normal,
     Insert(TrackId),
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-enum Prefix {
-    G,
-    CtrlW,
-}
-
 #[derive(Debug, Default, Clone)]
 pub struct PendingKeys {
     count: Option<usize>,
-    prefix: Option<Prefix>,
+    prefix: Option<Key>,
     operator: Option<(Operator, Option<usize>)>,
     typed: String,
 }
@@ -139,16 +130,8 @@ impl PendingKeys {
     }
 
     fn interpret(&mut self, key: Key, mode: Mode) -> Result<Option<Vec<Action>>, crate::Error> {
-        let control = key.modifiers.control;
-        let code = match key.code {
-            KeyCode::Left => KeyCode::Char('h'),
-            KeyCode::Right => KeyCode::Char('l'),
-            KeyCode::Up => KeyCode::Char('k'),
-            KeyCode::Down => KeyCode::Char('j'),
-            code => code,
-        };
-
-        if code == KeyCode::Esc {
+        let plain = Key::from(key.code);
+        if NormalAndInsert::lookup(&[plain]) == Some(NormalAndInsert::Cancel) {
             // As in vim, the first Esc only cancels pending input.
             let pending = self.typed.len() > key_name(key).len();
             return Ok(Some(match mode {
@@ -161,65 +144,36 @@ impl PendingKeys {
             }));
         }
 
-        let count = self.total_count();
-        match self.prefix.take() {
-            Some(Prefix::CtrlW) => {
-                let movement = match code {
-                    KeyCode::Char('j') => FocusMove::Next(count),
-                    KeyCode::Char('k') => FocusMove::Previous(count),
-                    KeyCode::Char('w') => FocusMove::NextWrap,
-                    KeyCode::Char('W') => FocusMove::PreviousWrap,
-                    KeyCode::Char('t') => FocusMove::First,
-                    KeyCode::Char('b') => FocusMove::Last,
-                    _ => return Err(self.invalid(mode)),
-                };
-                return Ok(Some(vec![Action::Input(InputAction::MoveFocus(movement))]));
-            }
-            Some(Prefix::G) => {
-                let motion = match code {
-                    KeyCode::Char('e') => WordMotion::PreviousEnd,
-                    KeyCode::Char('E') => WordMotion::PreviousEnd,
-                    KeyCode::Char('g') | KeyCode::Char('G') if self.operator.is_none() => {
-                        return Ok(Some(match mode {
-                            Mode::Normal if code == KeyCode::Char('g') => {
-                                vec![Scroll::Top.into()]
-                            }
-                            Mode::Normal => vec![Scroll::Bottom.into()],
-                            // Insert mode stays on one track.
-                            Mode::Insert(_) => Vec::new(),
-                        }));
-                    }
-                    _ => return Err(self.invalid(mode)),
-                };
-                let big = code == KeyCode::Char('E');
-                return self.motion(mode, Motion::Word { motion, big, count });
-            }
-            None => {}
-        }
-
-        if control {
-            return match code {
-                KeyCode::Char('j') => Ok(Some(vec![Action::Input(InputAction::MoveFocus(
-                    FocusMove::Next(count),
-                ))])),
-                KeyCode::Char('k') => Ok(Some(vec![Action::Input(InputAction::MoveFocus(
-                    FocusMove::Previous(count),
-                ))])),
-                KeyCode::Char('w') => {
-                    self.prefix = Some(Prefix::CtrlW);
-                    Ok(None)
+        let prefix = self.prefix.take();
+        let stroke = if prefix.is_some() {
+            plain
+        } else if key.modifiers.control {
+            Key::new(key.code, KeyModifiers::CONTROL)
+        } else if key.code == KeyCode::Backspace && key.modifiers.shift {
+            Key::new(key.code, KeyModifiers::SHIFT)
+        } else {
+            plain
+        };
+        let pair;
+        let keys = if let Some(first) = prefix {
+            pair = [first, stroke];
+            &pair[..]
+        } else {
+            if starts_sequence(NormalAndInsert::ALL, stroke)
+                || match mode {
+                    Mode::Normal => starts_sequence(Normal::ALL, stroke),
+                    Mode::Insert(_) => starts_sequence(Insert::ALL, stroke),
                 }
-                // Like undo and redo in vim, `u` and `Ctrl-r` move through the jump history in
-                // normal mode, and through the edit history in insert mode.
-                KeyCode::Char('r') if self.operator.is_none() => Ok(Some(vec![match mode {
-                    Mode::Normal => Action::Navigate(NavigationAction::JumpForward),
-                    Mode::Insert(track) => Action::Edit(EditAction::Redo(track)),
-                }])),
-                _ => Err(self.invalid(mode)),
-            };
-        }
+            {
+                self.prefix = Some(stroke);
+                return Ok(None);
+            }
+            std::slice::from_ref(&stroke)
+        };
 
-        if let KeyCode::Char(digit @ '0'..='9') = code
+        if prefix.is_none()
+            && !key.modifiers.control
+            && let KeyCode::Char(digit @ '0'..='9') = key.code
             && (digit != '0' || self.count.is_some())
         {
             let digit = digit.to_digit(10).expect("the key is a digit") as usize;
@@ -232,135 +186,153 @@ impl PendingKeys {
             return Ok(None);
         }
 
+        let count = self.total_count();
         let columns = count as u64;
-        let motion = match code {
-            KeyCode::Char('g') => {
-                self.prefix = Some(Prefix::G);
-                return Ok(None);
-            }
-            KeyCode::Char('h') => Some(Motion::Columns {
-                direction: Direction::Left,
-                count: columns,
-            }),
-            KeyCode::Char('l') => Some(Motion::Columns {
-                direction: Direction::Right,
-                count: columns,
-            }),
-            KeyCode::Char('H') => Some(Motion::Columns {
-                direction: Direction::Left,
-                count: columns * LARGE_HORIZONTAL_STEP,
-            }),
-            KeyCode::Char('L') => Some(Motion::Columns {
-                direction: Direction::Right,
-                count: columns * LARGE_HORIZONTAL_STEP,
-            }),
-            KeyCode::Char(char @ ('w' | 'e' | 'b' | 'W' | 'E' | 'B')) => Some(Motion::Word {
-                motion: match char.to_ascii_lowercase() {
-                    'w' => WordMotion::NextStart,
-                    'e' => WordMotion::NextEnd,
-                    _ => WordMotion::PreviousStart,
-                },
-                big: char.is_ascii_uppercase(),
-                count,
-            }),
-            _ => None,
-        };
-        if let Some(motion) = motion {
-            return self.motion(mode, motion);
+        let without_count = self.count.is_none();
+        if let Some(binding) = NormalAndInsert::lookup(keys) {
+            use NormalAndInsert::*;
+            let focus = |movement| Ok(Some(vec![InputAction::MoveFocus(movement).into()]));
+            let word = |motion, big| self.motion(mode, Motion::Word { motion, big, count });
+            let horizontal = |direction, step| {
+                self.motion(
+                    mode,
+                    Motion::Columns {
+                        direction,
+                        count: columns * step,
+                    },
+                )
+            };
+            return match binding {
+                Left => horizontal(Direction::Left, 1),
+                FarLeft(step) => horizontal(Direction::Left, step),
+                Right => horizontal(Direction::Right, 1),
+                FarRight(step) => horizontal(Direction::Right, step),
+                NextStart => word(WordMotion::NextStart, false),
+                PreviousStart => word(WordMotion::PreviousStart, false),
+                NextEnd => word(WordMotion::NextEnd, false),
+                PreviousEnd => word(WordMotion::PreviousEnd, false),
+                BigNextStart => word(WordMotion::NextStart, true),
+                BigPreviousStart => word(WordMotion::PreviousStart, true),
+                BigNextEnd => word(WordMotion::NextEnd, true),
+                BigPreviousEnd => word(WordMotion::PreviousEnd, true),
+                NextTrack => focus(FocusMove::Next(count)),
+                PreviousTrack => focus(FocusMove::Previous(count)),
+                NextWrap => focus(FocusMove::NextWrap),
+                PreviousWrap => focus(FocusMove::PreviousWrap),
+                First => focus(FocusMove::First),
+                Last => focus(FocusMove::Last),
+                _ if self.operator.is_some() => Err(self.invalid(mode)),
+                ZoomIn(factor) => Ok(Some(vec![Zoom::In(factor * columns).into()])),
+                ZoomOut(factor) => Ok(Some(vec![Zoom::Out(factor * columns).into()])),
+                Sidebar if without_count => {
+                    Ok(Some(vec![UpdateLayoutAction::ToggleSidebar.into()]))
+                }
+                Command | Search => Ok(Some(vec![
+                    InputAction::ClearAllKeyRegisters.into(),
+                    InputAction::SwitchInputMode(if binding == Command {
+                        InputMode::Command(mode)
+                    } else {
+                        InputMode::Search(mode)
+                    })
+                    .into(),
+                ])),
+                Sidebar | Cancel => Err(self.invalid(mode)),
+            };
         }
         if self.operator.is_some() {
             return Err(self.invalid(mode));
         }
 
-        let without_count = self.count.is_none();
-        let actions = match (code, mode) {
-            (KeyCode::Char('j' | 'k' | 'J' | 'K'), Mode::Insert(_)) => Vec::new(),
-            (KeyCode::Char('j'), Mode::Normal) => vec![Scroll::Down(count).into()],
-            (KeyCode::Char('k'), Mode::Normal) => vec![Scroll::Up(count).into()],
-            (KeyCode::Char('J'), Mode::Normal) => {
-                vec![Scroll::Down(count * LARGE_VERTICAL_STEP).into()]
-            }
-            (KeyCode::Char('K'), Mode::Normal) => {
-                vec![Scroll::Up(count * LARGE_VERTICAL_STEP).into()]
-            }
-            (KeyCode::Char('z'), _) => vec![Action::from(Zoom::In(ZOOM_STEP * columns))],
-            (KeyCode::Char('o'), _) => vec![Action::from(Zoom::Out(ZOOM_STEP * columns))],
-            (KeyCode::Char('s'), _) if without_count => {
-                vec![UpdateLayoutAction::ToggleSidebar.into()]
-            }
-            (KeyCode::Char(':'), _) => vec![
-                Action::Input(InputAction::ClearAllKeyRegisters),
-                Action::Input(InputAction::SwitchInputMode(InputMode::Command(mode))),
-            ],
-            (KeyCode::Char('/'), _) => vec![
-                Action::Input(InputAction::ClearAllKeyRegisters),
-                Action::Input(InputAction::SwitchInputMode(InputMode::Search(mode))),
-            ],
-            (KeyCode::Char('u'), Mode::Normal) if without_count => {
-                vec![Action::Navigate(NavigationAction::JumpBack)]
-            }
-            (KeyCode::Char(char @ ('i' | 'a')), Mode::Normal) => {
-                vec![Action::Edit(EditAction::EnterInsertMode {
-                    append: char == 'a',
-                })]
-            }
-            // Insert mode is already on.
-            (KeyCode::Char('i' | 'a'), Mode::Insert(_)) => Vec::new(),
-            (KeyCode::Char('u'), Mode::Insert(track)) if without_count => {
-                vec![Action::Edit(EditAction::Undo(track))]
-            }
-            (KeyCode::Char('d'), Mode::Insert(_)) => {
-                self.operator = Some((Operator::Erase, self.count.take()));
-                return Ok(None);
-            }
-            (KeyCode::Char(' '), Mode::Insert(track)) => {
-                vec![Action::Edit(EditAction::EditColumns {
+        // Like undo and redo in vim, `u` and `Ctrl-r` move through the jump history in
+        // normal mode, and through the edit history in insert mode.
+        let action = match mode {
+            Mode::Normal => match Normal::lookup(keys).ok_or_else(|| self.invalid(mode))? {
+                Normal::Down => Scroll::Down(count).into(),
+                Normal::PageDown(rows) => Scroll::Down(count * rows).into(),
+                Normal::Up => Scroll::Up(count).into(),
+                Normal::PageUp(rows) => Scroll::Up(count * rows).into(),
+                Normal::Top => Scroll::Top.into(),
+                Normal::Bottom => Scroll::Bottom.into(),
+                Normal::Forward => Action::Navigate(NavigationAction::JumpForward),
+                Normal::Back if without_count => Action::Navigate(NavigationAction::JumpBack),
+                Normal::Back => return Err(self.invalid(mode)),
+                entry @ (Normal::Insert | Normal::Append) => {
+                    Action::Edit(EditAction::EnterInsertMode {
+                        append: entry == Normal::Append,
+                    })
+                }
+            },
+            Mode::Insert(track) => {
+                let Some(binding) = Insert::lookup(keys) else {
+                    // Insert mode stays on one track.
+                    return match Normal::lookup(keys) {
+                        Some(
+                            Normal::Down
+                            | Normal::Up
+                            | Normal::PageDown(_)
+                            | Normal::PageUp(_)
+                            | Normal::Top
+                            | Normal::Bottom,
+                        ) => Ok(Some(Vec::new())),
+                        // Insert mode is already on.
+                        Some(Normal::Insert | Normal::Append) => Ok(Some(Vec::new())),
+                        _ => Err(self.invalid(mode)),
+                    };
+                };
+                let edit = |edit, span, cursor, typing| EditAction::EditColumns {
                     track,
-                    edit: BedEditKind::Add,
-                    span: ColumnSpan::Right(columns),
-                    cursor: CursorAfter::PastSpan,
-                    typing: true,
-                })]
-            }
-            (KeyCode::Backspace, Mode::Insert(track)) => {
-                vec![Action::Edit(EditAction::EditColumns {
-                    track,
+                    edit,
+                    span,
+                    cursor,
+                    typing,
+                };
+                Action::Edit(match binding {
+                    Insert::Undo if without_count => EditAction::Undo(track),
+                    Insert::Undo => return Err(self.invalid(mode)),
+                    Insert::Redo => EditAction::Redo(track),
+                    Insert::Erase => {
+                        self.operator = Some((Operator::Erase, self.count.take()));
+                        return Ok(None);
+                    }
+                    Insert::Paint => edit(
+                        BedEditKind::Add,
+                        ColumnSpan::Right(columns),
+                        CursorAfter::PastSpan,
+                        true,
+                    ),
                     // Shift-Backspace paints to the left, the mirror of Backspace.
-                    edit: if key.modifiers.shift {
-                        BedEditKind::Add
-                    } else {
-                        BedEditKind::Remove
-                    },
-                    span: ColumnSpan::Left(columns),
-                    cursor: CursorAfter::SpanStart,
-                    typing: true,
-                })]
+                    Insert::PaintLeft => edit(
+                        BedEditKind::Add,
+                        ColumnSpan::Left(columns),
+                        CursorAfter::SpanStart,
+                        true,
+                    ),
+                    Insert::RemoveLeft => edit(
+                        BedEditKind::Remove,
+                        ColumnSpan::Left(columns),
+                        CursorAfter::SpanStart,
+                        true,
+                    ),
+                    Insert::Remove => edit(
+                        BedEditKind::Remove,
+                        ColumnSpan::Right(columns),
+                        CursorAfter::SpanStart,
+                        false,
+                    ),
+                    Insert::EraseLeft => edit(
+                        BedEditKind::Remove,
+                        ColumnSpan::Left(columns),
+                        CursorAfter::SpanStart,
+                        false,
+                    ),
+                })
             }
-            (KeyCode::Char('x') | KeyCode::Delete, Mode::Insert(track)) => {
-                vec![Action::Edit(EditAction::EditColumns {
-                    track,
-                    edit: BedEditKind::Remove,
-                    span: ColumnSpan::Right(columns),
-                    cursor: CursorAfter::SpanStart,
-                    typing: false,
-                })]
-            }
-            (KeyCode::Char('X'), Mode::Insert(track)) => {
-                vec![Action::Edit(EditAction::EditColumns {
-                    track,
-                    edit: BedEditKind::Remove,
-                    span: ColumnSpan::Left(columns),
-                    cursor: CursorAfter::SpanStart,
-                    typing: false,
-                })]
-            }
-            _ => return Err(self.invalid(mode)),
         };
-        Ok(Some(actions))
+        Ok(Some(vec![action]))
     }
 
     /// A motion moves the cursor, or completes the pending operator.
-    fn motion(&mut self, mode: Mode, motion: Motion) -> Result<Option<Vec<Action>>, crate::Error> {
+    fn motion(&self, mode: Mode, motion: Motion) -> Result<Option<Vec<Action>>, crate::Error> {
         match (self.operator, mode) {
             (Some((operator, _)), Mode::Insert(track)) => {
                 Ok(Some(vec![Action::Edit(EditAction::Operate {

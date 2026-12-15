@@ -3,6 +3,7 @@ use crate::message::{
 };
 
 use crate::{
+    command::Command,
     jumps::{JumpList, ViewPoint},
     keyboard::{InputMode, KeyboardState},
     keys::Mode,
@@ -541,6 +542,42 @@ impl<Z: Scale> Viewer<Z> {
         self.load_data().await
     }
 
+    async fn change_reference(
+        &mut self,
+        reference: gv_core::reference::Reference,
+    ) -> Result<(), crate::Error> {
+        let mut settings = self.settings.clone();
+        settings.core.reference = reference;
+        settings.files.clear();
+        settings.initial_actions.clear();
+        settings.zoom = None;
+        settings.session_path = None;
+
+        let mut next = Self::new(settings, self.kind).await?;
+        if let Err(error) = next.resize(self.width).await {
+            if let Err(close_error) = next.close().await {
+                log::warn!("Failed to close the rejected dataset: {close_error}");
+            }
+            return Err(error);
+        }
+
+        next.started = self.started;
+        next.warn_shift_backspace = self.warn_shift_backspace;
+        std::mem::swap(&mut next.session, &mut self.session);
+        std::mem::swap(&mut next.requests, &mut self.requests);
+        next.effects.extend([
+            Effect::TracksChanged,
+            Effect::SceneChanged,
+            Effect::Ui(UiAction::CloseContextMenu),
+            Effect::Ui(UiAction::ClosePopup),
+        ]);
+        let old = std::mem::replace(self, next);
+        if let Err(error) = old.close().await {
+            log::warn!("Failed to close the replaced dataset: {error}");
+        }
+        Ok(())
+    }
+
     /// Applies actions and returns the areas that need redrawing. Actions that only the front
     /// end can apply become effects; see [`Viewer::take_effects`].
     pub async fn handle(&mut self, actions: Vec<Action>) -> Result<Vec<RenderEvent>, crate::Error> {
@@ -558,6 +595,26 @@ impl<Z: Scale> Viewer<Z> {
                 self.edit_typing = false;
             }
             match action {
+                Action::Session(SessionAction::ChangeReference { reference, force }) => {
+                    if !force && !self.modified_tracks().is_empty() {
+                        messages.push(format!(
+                            "Tracks have unsaved changes. Save them first, or use :{} to discard them.",
+                            Command::ForceChangeReference.spec().name
+                        ));
+                        continue;
+                    }
+                    match self.change_reference(reference).await {
+                        Ok(()) => return Ok(vec![RenderEvent::All]),
+                        Err(error) => messages.push(error.to_string()),
+                    }
+                }
+                Action::Input(InputAction::PrefillCommand(command)) => {
+                    self.keyboard_state.clear();
+                    self.keyboard_state.mode = InputMode::Command(self.keyboard_state.shown_mode());
+                    self.keyboard_state.command_cursor = command.len();
+                    self.keyboard_state.command = command;
+                    render_events.push(RenderEvent::All);
+                }
                 Action::Navigate(NavigationAction::Hgvs {
                     accession,
                     description,
@@ -658,19 +715,8 @@ impl<Z: Scale> Viewer<Z> {
                     render_events.push(RenderEvent::All);
                 }
 
-                Action::Session(SessionAction::WriteAll) => {
-                    let (Ok(message) | Err(message)) = self.write_all();
-                    messages.push(message);
-                    render_events.push(RenderEvent::All);
-                }
-
-                Action::Session(
-                    ref message @ (SessionAction::WriteAndQuit(_) | SessionAction::WriteAllAndQuit),
-                ) => {
-                    let written = match message {
-                        SessionAction::WriteAndQuit(path) => self.write_track(path.as_deref()),
-                        _ => self.write_all(),
-                    };
+                Action::Session(SessionAction::WriteAndQuit(path)) => {
+                    let written = self.write_track(path.as_deref());
                     render_events.push(RenderEvent::All);
                     match written {
                         Ok(written) => match self.unsaved_changes_message() {
@@ -728,37 +774,6 @@ impl<Z: Scale> Viewer<Z> {
                         }
                         Err(e) => {
                             log::warn!("Failed to save session: path={} error={e}", path.display());
-                            messages.push(format!("Failed to save session: {e}"));
-                        }
-                    }
-                }
-
-                Action::Session(SessionAction::SaveAndQuit(path)) => {
-                    if let Some(unsaved) = self.unsaved_changes_message() {
-                        messages.push(unsaved);
-                        continue;
-                    }
-                    let explicit_path = path.is_some();
-                    let Some(path) = path
-                        .as_deref()
-                        .map(SessionFile::resolve_path)
-                        .or_else(|| self.settings.session_path.clone())
-                    else {
-                        messages.push(NO_ACTIVE_SESSION_MESSAGE.to_string());
-                        continue;
-                    };
-                    log::info!(
-                        "Saving session before quit: path={} explicit={}",
-                        path.display(),
-                        explicit_path,
-                    );
-                    match self.save_session_to_path(path) {
-                        Ok(()) => {
-                            log::info!("Session saved before quit");
-                            self.exit = true;
-                        }
-                        Err(e) => {
-                            log::warn!("Failed to save session before quit: {e}");
                             messages.push(format!("Failed to save session: {e}"));
                         }
                     }
@@ -888,6 +903,13 @@ impl<Z: Scale> Viewer<Z> {
                         self.keyboard_state.contig_list_cursor = index;
                         render_events.push(RenderEvent::All);
                     }
+                }
+                Action::Input(InputAction::OpenContigList) => {
+                    let mode = self.keyboard_state.shown_mode();
+                    actions.push_front(
+                        InputAction::SwitchInputMode(InputMode::ContigList(mode)).into(),
+                    );
+                    actions.push_front(InputAction::SwitchScene(Scene::ContigList).into());
                 }
                 Action::Input(InputAction::SwitchScene(scene)) => {
                     let previous_scene = self.scene.clone();
@@ -1188,40 +1210,47 @@ impl<Z: Scale> Viewer<Z> {
                 items
             }
             ContextMenuTarget::Sidebar { target } => {
-                let items = match target {
-                    Some(target) => self.row_layout_items(target),
-                    None => Vec::new(),
+                let beside = match target {
+                    Some(FocusTarget::Track(id)) => Some(id),
+                    _ => None,
                 };
-                match target {
-                    Some(FocusTarget::Track(id)) => menu::sidebar_items(
-                        items.into_iter().chain(self.track_menu_items(id)).collect(),
-                        Some(id),
-                    ),
-                    _ => menu::sidebar_items(items, None),
-                }
+                menu::sidebar_items(
+                    target
+                        .map(|target| self.section_menu_items(target))
+                        .unwrap_or_default(),
+                    beside,
+                )
             }
-            ContextMenuTarget::Track { track } => self
-                .row_layout_items(FocusTarget::Track(track))
-                .into_iter()
-                .chain(self.track_menu_items(track))
-                .collect(),
-            ContextMenuTarget::Reference => self.row_layout_items(FocusTarget::Reference),
+            ContextMenuTarget::Track { track } => {
+                self.section_menu_items(FocusTarget::Track(track))
+            }
+            ContextMenuTarget::Reference => self.section_menu_items(FocusTarget::Reference),
         })
     }
 
-    fn row_layout_items(&self, target: FocusTarget) -> Vec<MenuItem> {
+    fn section_menu_items(&self, target: FocusTarget) -> Vec<MenuItem> {
         let shows_rows = match target {
             FocusTarget::Reference => self.settings.core.reference.needs_track(),
             FocusTarget::Track(_) => !self.is_alignment(target),
         };
+        let mut items = Vec::new();
         if shows_rows {
-            vec![menu::row_layout_item(
+            items.push(menu::row_layout_item(
                 target,
                 self.viewport.tracks[&target].rows,
-            )]
-        } else {
-            Vec::new()
+            ));
         }
+        match target {
+            FocusTarget::Reference => items.push(MenuItem::entry(
+                "Change reference",
+                Some(Action::Input(InputAction::PrefillCommand(format!(
+                    "{} ",
+                    Command::ChangeReference.spec().name
+                )))),
+            )),
+            FocusTarget::Track(id) => items.extend(self.track_menu_items(id)),
+        }
+        items
     }
 
     fn is_alignment(&self, target: FocusTarget) -> bool {
@@ -1518,10 +1547,7 @@ impl<Z: Scale> Viewer<Z> {
             [name] => Some(format!(
                 "{name} has unsaved changes. Use :w, or :q! to quit without writing."
             )),
-            names => Some(format!(
-                "{} have unsaved changes. Use :wa, or :q! to quit without writing.",
-                join_names(names)
-            )),
+            names => Some(format!("{} have unsaved changes.", join_names(names))),
         }
     }
 
@@ -1553,45 +1579,6 @@ impl<Z: Scale> Viewer<Z> {
             }
             BedWrite::Copy { path, .. } => format!("Wrote a copy to {path}."),
         })
-    }
-
-    /// Writes every modified BED track that has a file. Returns the message to show, as an
-    /// error when a track is still modified afterwards.
-    fn write_all(&mut self) -> Result<String, String> {
-        let modified = self.modified_tracks();
-        if modified.is_empty() {
-            return Ok("No tracks have unsaved changes.".to_string());
-        }
-        let mut written = Vec::new();
-        let mut untitled = Vec::new();
-        let mut errors = Vec::new();
-        for id in modified {
-            let name = self.track_name(id);
-            if self.dataset.tracks.get(id).file_path.path().is_none() {
-                untitled.push(name);
-                continue;
-            }
-            match self.dataset.write_bed(id, None) {
-                Ok(_) => written.push(name),
-                Err(error) => errors.push(error.to_string()),
-            }
-        }
-        let mut parts = Vec::new();
-        if !written.is_empty() {
-            parts.push(format!("Wrote {}.", join_names(&written)));
-        }
-        match untitled.as_slice() {
-            [] => {}
-            [name] => parts.push(format!("{name} has no file name. Use :w <path>.")),
-            names => parts.push(format!(
-                "{} have no file names. Use :w <path> on each.",
-                join_names(names)
-            )),
-        }
-        let failed = !untitled.is_empty() || !errors.is_empty();
-        parts.extend(errors);
-        let message = parts.join(" ");
-        if failed { Err(message) } else { Ok(message) }
     }
 
     /// Notes about edited tracks for a saved session: untitled tracks are left out, and

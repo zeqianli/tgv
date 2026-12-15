@@ -27,7 +27,7 @@ Install it with one of these, and pass the same options and files as `tgv`:
 tgv-gui -g hg38 -r chr20:88108 /data/simple.bam /data/simple.vcf /data/simple.bed
 ```
 
-Every option in [Usage](./usage.md#command-line-options) works, including `--resume`. The
+Every option in [Usage](../usage.md#command-line-options) works, including `--resume`. The
 `mcp`, `download`, and `list` subcommands are `tgv`'s only.
 
 ## Keys
@@ -70,7 +70,7 @@ keys and commands also provide these actions.
 
 Hovering describes the read, base, gene, variant, or feature under the pointer in the message
 line. On hg38 and hg19, a variant's description includes its HGVS annotation; see
-[HGVS annotation of variants](./usage.md#hgvs-annotation-of-variants).
+[HGVS annotation of variants](../usage.md#hgvs-annotation-of-variants).
 
 ## Agents
 

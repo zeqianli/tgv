@@ -1,12 +1,10 @@
-use crate::message::{InputAction, NavigationAction};
-
 use crate::{
+    bindings::{Command, Contig, Search},
     keys::{Key, KeyCode, Mode, PendingKeys},
-    message::{Action, Movement},
+    message::{Action, InputAction, Movement, NavigationAction},
     viewer::Scene,
 };
 use gv_core::prelude::*;
-use itertools::Itertools;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum InputMode {
@@ -97,104 +95,76 @@ impl KeyboardState {
         key_event: Key,
         state: &State,
     ) -> Result<Vec<Action>, crate::Error> {
-        match key_event.code {
-            KeyCode::Enter if state.contig_header.contigs.is_empty() => Ok(vec![]),
-            KeyCode::Enter => Ok(vec![
-                Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-                Action::Input(InputAction::SwitchScene(Scene::Main)),
-                Movement::ContigIndex(self.contig_list_cursor).into(),
-            ]),
-
-            KeyCode::Esc => Ok(vec![
-                Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-                Action::Input(InputAction::SwitchScene(Scene::Main)),
-            ]),
-
-            KeyCode::Char('j') | KeyCode::Down => {
-                let index = usize::min(
-                    self.contig_list_cursor.saturating_add(1),
-                    state.contig_header.contigs.len().saturating_sub(1),
-                );
-                Ok(vec![Action::Navigate(NavigationAction::SelectContig(
-                    index,
-                ))])
+        let Some(binding) = Contig::lookup(&[key_event.code.into()]) else {
+            return Ok(Vec::new());
+        };
+        let len = state.contig_header.contigs.len();
+        let cursor = self.contig_list_cursor;
+        let index = match binding {
+            Contig::Jump if len == 0 => return Ok(Vec::new()),
+            Contig::Jump | Contig::Cancel => {
+                let mut actions = vec![
+                    InputAction::SwitchInputMode(self.shown_mode().into()).into(),
+                    InputAction::SwitchScene(Scene::Main).into(),
+                ];
+                if binding == Contig::Jump {
+                    actions.push(Movement::ContigIndex(self.contig_list_cursor).into());
+                }
+                return Ok(actions);
             }
-            KeyCode::Char('k') | KeyCode::Up => Ok(vec![Action::Navigate(
-                NavigationAction::SelectContig(self.contig_list_cursor.saturating_sub(1)),
-            )]),
-
-            KeyCode::Char('}') => {
-                let index = usize::min(
-                    self.contig_list_cursor.saturating_add(30),
-                    state.contig_header.contigs.len().saturating_sub(1),
-                );
-                Ok(vec![Action::Navigate(NavigationAction::SelectContig(
-                    index,
-                ))])
-            }
-
-            KeyCode::Char('{') => Ok(vec![Action::Navigate(NavigationAction::SelectContig(
-                self.contig_list_cursor.saturating_sub(30),
-            ))]),
-            _ => Ok(vec![]),
+            Contig::Next => cursor.saturating_add(1),
+            Contig::Previous => cursor.saturating_sub(1),
+            Contig::PageDown(n) => cursor.saturating_add(n),
+            Contig::PageUp(n) => cursor.saturating_sub(n),
         }
+        .min(len.saturating_sub(1));
+        Ok(vec![Action::Navigate(NavigationAction::SelectContig(
+            index,
+        ))])
+    }
+
+    fn leave_line(&self) -> Vec<Action> {
+        vec![
+            InputAction::ClearAllKeyRegisters.into(),
+            InputAction::SwitchInputMode(self.shown_mode().into()).into(),
+        ]
     }
 
     /// Edit the command line, shared by command and search mode. Enter submits the line to
     /// `submit`.
-    fn handle_command_line(
-        &mut self,
-        key_event: Key,
-        submit: fn(&str) -> Result<Vec<Action>, crate::Error>,
-    ) -> Result<Vec<Action>, crate::Error> {
-        match key_event.code {
-            KeyCode::Esc => Ok(vec![
-                Action::Input(InputAction::ClearAllKeyRegisters),
-                Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-            ]),
-
-            KeyCode::Enter => match self.command.trim() {
-                "ls" | "contigs" if matches!(self.mode, InputMode::Command(_)) => Ok(vec![
-                    Action::Input(InputAction::ClearAllKeyRegisters),
-                    Action::Input(InputAction::SwitchScene(Scene::ContigList)),
-                    Action::Input(InputAction::SwitchInputMode(InputMode::ContigList(
-                        self.shown_mode(),
-                    ))),
-                ]),
-                _ => Ok(submit(self.command.as_str())
-                    .unwrap_or_else(|e| vec![Action::message(e.to_string())])
-                    .into_iter()
-                    .chain(vec![
-                        Action::Input(InputAction::ClearAllKeyRegisters),
-                        Action::Input(InputAction::SwitchInputMode(self.shown_mode().into())),
-                    ])
-                    .collect_vec()),
-            },
-            KeyCode::Char(c) => {
-                self.command.insert(self.command_cursor, c);
-                self.command_cursor += 1;
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
-            }
-            KeyCode::Backspace => {
-                if self.command_cursor > 0 {
-                    self.command.remove(self.command_cursor - 1);
-                    self.command_cursor -= 1;
-                }
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
-            }
-            KeyCode::Left => {
-                self.command_cursor = self.command_cursor.saturating_sub(1);
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
-            }
-            KeyCode::Right => {
-                self.command_cursor = self
-                    .command_cursor
-                    .saturating_add(1)
-                    .clamp(0, self.command.len());
-                Ok(vec![Action::Input(InputAction::CommandChanged)])
-            }
-            _ => Err(crate::Error::InvalidCommandKey(key_event)),
+    fn submit_line(&self, submit: fn(&str) -> Result<Vec<Action>, crate::Error>) -> Vec<Action> {
+        let mut actions = self.leave_line();
+        match submit(&self.command) {
+            Ok(submitted) => actions.extend(submitted),
+            Err(error) => actions.push(Action::message(error.to_string())),
         }
+        actions
+    }
+
+    fn move_left(&mut self, backspace: bool) -> Vec<Action> {
+        if let Some(c) = self.command[..self.command_cursor].chars().next_back() {
+            self.command_cursor -= c.len_utf8();
+            if backspace {
+                self.command.remove(self.command_cursor);
+            }
+        }
+        vec![InputAction::CommandChanged.into()]
+    }
+
+    fn move_right(&mut self) -> Vec<Action> {
+        if let Some(c) = self.command[self.command_cursor..].chars().next() {
+            self.command_cursor += c.len_utf8();
+        }
+        vec![InputAction::CommandChanged.into()]
+    }
+
+    fn type_character(&mut self, key: Key) -> Result<Vec<Action>, crate::Error> {
+        let KeyCode::Char(c) = key.code else {
+            return Err(crate::Error::InvalidCommandKey(key));
+        };
+        self.command.insert(self.command_cursor, c);
+        self.command_cursor += c.len_utf8();
+        Ok(vec![InputAction::CommandChanged.into()])
     }
 
     pub fn handle_key_event(
@@ -204,10 +174,22 @@ impl KeyboardState {
     ) -> Result<Vec<Action>, crate::Error> {
         Ok(match self.mode {
             InputMode::Editing(mode) => self.pending.push(key_event, mode),
-            InputMode::Command(_) => self.handle_command_line(key_event, crate::command::parse),
-            InputMode::Search(_) => {
-                self.handle_command_line(key_event, crate::command::parse_search)
-            }
+            InputMode::Command(_) => match Command::lookup(&[key_event.code.into()]) {
+                Some(Command::Submit) => Ok(self.submit_line(crate::command::parse)),
+                Some(Command::Cancel) => Ok(self.leave_line()),
+                Some(Command::Backspace) => Ok(self.move_left(true)),
+                Some(Command::Left) => Ok(self.move_left(false)),
+                Some(Command::Right) => Ok(self.move_right()),
+                None => self.type_character(key_event),
+            },
+            InputMode::Search(_) => match Search::lookup(&[key_event.code.into()]) {
+                Some(Search::Submit) => Ok(self.submit_line(crate::search::parse)),
+                Some(Search::Cancel) => Ok(self.leave_line()),
+                Some(Search::Backspace) => Ok(self.move_left(true)),
+                Some(Search::Left) => Ok(self.move_left(false)),
+                Some(Search::Right) => Ok(self.move_right()),
+                None => self.type_character(key_event),
+            },
             InputMode::ContigList(_) => self.handle_contig_list(key_event, state),
             // KeyRegisterType::ContigListCommand => {
             //     self.contig_list_command.handle_key_event(key_event)
@@ -223,13 +205,11 @@ impl KeyboardState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_support {
     use super::*;
-    use crate::message::SessionAction;
     use gv_core::contig_header::Contig;
-    use rstest::rstest;
 
-    fn state(contigs: usize) -> State {
+    pub(crate) fn state(contigs: usize) -> State {
         let mut header = ContigHeader::new(Reference::NoReference);
         header.contigs = (1..=contigs)
             .map(|index| Contig::new(&format!("chr{index}"), Some(100)))
@@ -237,7 +217,7 @@ mod tests {
         State::new(Reference::NoReference, header).unwrap()
     }
 
-    fn keyboard(mode: InputMode, command: &str, command_cursor: usize) -> KeyboardState {
+    pub(crate) fn keyboard(mode: InputMode, command: &str, command_cursor: usize) -> KeyboardState {
         KeyboardState {
             mode,
             command: command.to_string(),
@@ -246,7 +226,11 @@ mod tests {
         }
     }
 
-    fn press(keyboard: &mut KeyboardState, state: &State, codes: &[KeyCode]) -> Vec<Action> {
+    pub(crate) fn press(
+        keyboard: &mut KeyboardState,
+        state: &State,
+        codes: &[KeyCode],
+    ) -> Vec<Action> {
         let mut actions = Vec::new();
         for code in codes {
             actions = keyboard.handle_key_event(Key::from(*code), state).unwrap();
@@ -254,21 +238,61 @@ mod tests {
         actions
     }
 
-    fn type_text(text: &str) -> Vec<KeyCode> {
+    pub(crate) fn type_text(text: &str) -> Vec<KeyCode> {
         text.chars().map(KeyCode::Char).collect()
     }
 
-    fn changed() -> Action {
+    pub(super) fn changed() -> Action {
         Action::Input(InputAction::CommandChanged)
     }
 
-    fn clear_all() -> Action {
+    pub(super) fn clear_all() -> Action {
         Action::Input(InputAction::ClearAllKeyRegisters)
     }
 
-    fn switch(mode: InputMode) -> Action {
+    pub(super) fn switch(mode: InputMode) -> Action {
         Action::Input(InputAction::SwitchInputMode(mode))
     }
+
+    pub(crate) fn submit_example(
+        state: &State,
+        origin: Mode,
+        example: &str,
+        expected: Vec<Action>,
+    ) {
+        let mut input = keyboard(origin.into(), "", 0);
+        let mut chars = example.chars();
+        let prefix = chars.next().unwrap();
+        let mode = match prefix {
+            ':' => InputMode::Command(origin),
+            '/' => InputMode::Search(origin),
+            _ => panic!("{example:?}"),
+        };
+        assert_eq!(
+            press(&mut input, state, &[KeyCode::Char(prefix)]),
+            [clear_all(), switch(mode)],
+            "{example}"
+        );
+        input.mode = mode;
+        let text = chars.as_str();
+        for code in type_text(text) {
+            assert_eq!(press(&mut input, state, &[code]), [changed()], "{example}");
+        }
+        assert_eq!(input.command, text, "{example}");
+        assert_eq!(input.command_cursor, text.len(), "{example}");
+        let actions = press(&mut input, state, &[KeyCode::Enter]);
+        let mut submitted = vec![clear_all(), switch(origin.into())];
+        submitted.extend(expected);
+        assert_eq!(actions, submitted, "{example}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::*;
+    use super::*;
+    use crate::message::SessionAction;
+    use rstest::rstest;
 
     fn select(index: usize) -> Action {
         Action::Navigate(NavigationAction::SelectContig(index))
@@ -364,18 +388,18 @@ mod tests {
         InputMode::Command(Mode::Normal),
         "q",
         vec![
-            Action::Session(SessionAction::Quit),
             clear_all(),
             switch(InputMode::Editing(Mode::Normal)),
+            Action::Session(SessionAction::Quit),
         ]
     )]
     #[case::keeps_insert_mode(
         InputMode::Command(Mode::Insert(1)),
         "q",
         vec![
-            Action::Session(SessionAction::Quit),
             clear_all(),
             switch(InputMode::Editing(Mode::Insert(1))),
+            Action::Session(SessionAction::Quit),
         ]
     )]
     #[case::contig_list(
@@ -383,26 +407,26 @@ mod tests {
         " ls ",
         vec![
             clear_all(),
-            Action::Input(InputAction::SwitchScene(Scene::ContigList)),
-            switch(InputMode::ContigList(Mode::Normal)),
+            switch(InputMode::Editing(Mode::Normal)),
+            Action::Input(InputAction::OpenContigList),
         ]
     )]
-    #[case::contigs(
+    #[case::contig_list_from_insert(
         InputMode::Command(Mode::Insert(1)),
-        "contigs",
+        "ls",
         vec![
             clear_all(),
-            Action::Input(InputAction::SwitchScene(Scene::ContigList)),
-            switch(InputMode::ContigList(Mode::Insert(1))),
+            switch(InputMode::Editing(Mode::Insert(1))),
+            Action::Input(InputAction::OpenContigList),
         ]
     )]
     #[case::search_for_ls(
         InputMode::Search(Mode::Normal),
         "ls",
         vec![
-            Action::Navigate(NavigationAction::Move(Movement::Gene("ls".to_string()))),
             clear_all(),
             switch(InputMode::Editing(Mode::Normal)),
+            Action::Navigate(NavigationAction::Move(Movement::Gene("ls".to_string()))),
         ]
     )]
     fn enter_submits_the_command_line(
@@ -419,9 +443,9 @@ mod tests {
         let mut keyboard = keyboard(InputMode::Command(Mode::Normal), "nonsense", 8);
         let actions = press(&mut keyboard, &state(0), &[KeyCode::Enter]);
         assert_eq!(actions.len(), 3);
-        assert!(matches!(&actions[0], Action::Message(message) if message.contains("nonsense")));
+        assert!(matches!(&actions[2], Action::Message(message) if message.contains("nonsense")));
         assert_eq!(
-            actions[1..],
+            actions[..2],
             [clear_all(), switch(InputMode::Editing(Mode::Normal))]
         );
     }

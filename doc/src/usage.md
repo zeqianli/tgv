@@ -8,51 +8,21 @@ For example, `tgv -g hg38 -r chr20:88108 /data/simple.bam /data/simple.vcf /data
 
 ## Supported formats
 
-- BAM (indexed and sorted). A `.bai` file is needed.
-  - Local paths and `s3://` URLs are supported.
-  - The index path is inferred as `<bam>.bai`. There is no separate CLI option for a custom index path.
-  - For `s3://` BAMs, place the `.bai` object at the inferred path and configure S3 credentials in the environment.
-- CRAM (indexed and sorted). A `.crai` file is needed, at `<cram>.crai`. CRAM files must be local.
-  - tgv decodes CRAM records with its own reference: the `-g` FASTA or 2bit file, or the downloaded 2bit files of a UCSC genome such as `hg38`. Contig names are matched through the genome's aliases, so a CRAM that names `20` decodes against `chr20`.
-  - The reference must be the one the CRAM was made with. When a contig's sequence doesn't match, the error names the contig; pass the CRAM's own FASTA with `-g`. For example, a CRAM aligned to the GRCh38 analysis set decodes against `hg38` on most contigs, but needs its own FASTA for chr21 and chrY.
-  - Without a usable reference, only CRAMs with embedded references decode. Otherwise loading reads fails with an error that suggests `-g` or `tgv download`.
-  - A CRAM track in a [session file](./session.md) can name its own FASTA, separate from the viewer's reference.
-- Variant files: VCF (`.vcf`, `.vcf.gz`, and `.vcf.bgz`) and BCF (`.bcf`).
-  - A bgzipped VCF with a `.tbi` or `.csi` index next to it, and a BCF with a `.csi` index, load by region, so large files such as gnomAD or ClinVar stay fast. A BCF without a `.csi` index is an error.
-  - Other VCF files load whole the first time they're shown.
-- Feature files: BED (`.bed` and `.bed.gz`) and bigBed (`.bb` and `.bigbed`).
-  - A bgzipped BED with a `.tbi` or `.csi` index, and any bigBed file, load by region. Other BED files load whole the first time they're shown.
-  - BED tracks show each feature's name when it fits, and its strand as `›` or `‹` chevrons.
-- Files in S3: BAM, VCF, BCF, and BED files can be passed as `s3://<bucket>/<key>` URLs. Configure S3 credentials and the region in the environment.
-  - Indexes are found next to the file, at `<url>.bai` for BAM and `<url>.tbi` or `<url>.csi` for bgzipped VCF and BED. A BCF needs `<url>.csi`.
-  - Indexed files load by region. Other files download whole when they open.
-  - A BED track from S3 without an index can be edited, and `:w <path>` writes it to a local file. tgv doesn't write to S3.
-  - bigBed files in S3 aren't supported yet.
-  - When a file can't be opened, the error names the URL that failed (the data file or its index) and gives S3's reason, such as a missing object or denied access.
-- Variant and BED tracks load at every zoom, so zooming far out on a large indexed file can be slow.
-- Custom FASTA (`.fa`, `.fasta`, and `.fna`) and 2bit reference genomes are passed with `-g` / `--reference`, not as positional track files. FASTA references require a `.fai` index beside the FASTA file.
+{{#include generated/formats.md}}
 
 ## Command-line options
 
-| Option | Description |
-|---|---|
-| `-r`, `--region` _region_ | Starting region: `contig:position` (such as `12:25398142`) or a gene (such as `TP53`). Ranges are not accepted here; use `/` search in the app. |
-| `-g`, `--reference` _reference_ | Reference genome. Defaults to `hg38`. Accepts UCSC assembly names and accessions (see `tgv list`), or a custom FASTA or 2bit file. |
-| `--no-reference` | Don't display a reference genome. Requires at least one input file. |
-| `--offline` | Always use the local cache. Quit if the cache isn't available. |
-| `--online` | Always use the UCSC database or API. |
-| `--host us\|eu\|auto` | UCSC mirror. Defaults to `auto`, which picks a mirror from the local time zone. |
-| `--cache-dir` _dir_ | Cache directory. Defaults to `~/.tgv`. |
-| `--phred 33\|64\|auto` | Base-quality encoding of the alignment files. Defaults to `auto`. |
-| `--min-mapq` _MAPQ_ | Skip alignments with a lower mapping quality, like `samtools view -q`. Alignments without a MAPQ (255) are kept. Defaults to 0, which keeps every alignment. |
-| `--resume` _session_ | Resume a saved [session](./session.md), by name or path. |
-| `--debug` | Write detailed logs. Intended for development. |
+{{#include generated/cli-options.md}}
 
-Subcommands:
+{{#include generated/cli-subcommands.md}}
 
-- `tgv list` lists common reference genome names. `tgv list --all` lists all UCSC assemblies.
+### Notes
+
+- `-r`, `--region`: Ranges are not accepted here; use `/` search in the app.
+- `--host`: `auto` picks a mirror from the local time zone.
+- `--resume`: Resume a saved [session](./guide/session.md), by name or path.
 - `tgv download <reference>` downloads reference data to the cache, for use with `--offline`. For hg38 and hg19 it also prepares HGVS data, requiring about 6 GB; pass `--no-hgvs` to skip it.
-- `tgv mcp` (or `tgv serve`) runs the [local MCP server](./server.md).
+- `tgv mcp` (or `tgv serve`) runs the [local MCP server](./guide/server.md).
 
 Each run writes a log file to `~/.tgv/<timestamp>.log`.
 
@@ -79,28 +49,7 @@ mode shows the focused track's name at the right of the command row.
 
 ### Normal mode
 
-| Command  | Notes | Example |
-|---------|-------------|---------|
-| `:` | Enter command mode | |
-| `/` | Enter search mode | |
-| `h/j/k/l` or arrow keys | Move left / down / up / right | |
-| `H/J/K/L` | Move left / down / up / right faster | |
-| `w/b` | Beginning of the next / previous feature of the focused track | |
-| `e/ge` | End of the next / previous feature of the focused track | |
-| `W/B/E/gE` | Like `w/b/e/ge`, by genes on the reference and alignments | |
-| `gg/gG` | Scroll to the first / last row of the focused track | |
-| `Ctrl-j` / `Ctrl-k` | Focus the next / previous track. Stops at the first and last tracks. | `3 Ctrl-j` |
-| `Ctrl-w j/k` | The same as `Ctrl-j` / `Ctrl-k` | |
-| `Ctrl-w w/W` | Focus the next / previous track, wrapping around | |
-| `Ctrl-w t/b` | Focus the first / last track | |
-| `i` / `a` | Enter insert mode on the focused BED track. `a` first moves right by one column. | |
-| `z/o` | Zoom in / out | |
-| `s` | Toggle the sidebar | |
-| `u` / `Ctrl-r` | Go back / forward through jumps: searches, contig and gene jumps, cytoband clicks, and agent moves | |
-| `Esc` | Clear a pending count or `g` | |
-| `Ctrl-z` | Suspend tgv to the shell. Resume it with `fg`. | |
-| `Ctrl-c` | Quit, the same as `:q` | |
-| `_number_` + `_movement_` | Move by `_number_` steps | `20h`: left by 20 bases |
+See the [normal mode reference](./guide/command.md#normal-mode) for the full list and examples.
 
 What the word motions move between depends on the focused track:
 
@@ -124,19 +73,7 @@ them.
 Insert mode types no text, so it takes vim's editing keys. Counts come first, as in vim:
 `3x`, `5Space`, `d3l`.
 
-| Command | Notes |
-|---------|-------------|
-| `Space` | Add the bases under the cursor, then move right by one column. Hold it to paint a run. |
-| `Backspace` | Move left by one column, then remove the bases there |
-| `Shift-Backspace` | Move left by one column, then add the bases there: painting to the left |
-| `x` / `Delete` | Remove the bases under the cursor |
-| `X` | Remove the bases left of the cursor, and move onto them |
-| `d` + _motion_ | Remove the bases from the cursor to where the motion goes. `d3l` removes three columns from the cursor; `de` removes through the end of the feature; `dw` removes up to the next feature. |
-| `u` / `Ctrl-r` | Undo / redo the track's last edit step |
-| `h/l`, `H/L`, `w/b/e/ge`, `W/B/E/gE`, `z/o`, arrow keys | Move and zoom as in normal mode. `w/b/e/ge` move between the track's features. |
-| `Ctrl-j` / `Ctrl-k`, `Ctrl-w` keys | Go to normal mode and move the focus |
-| `:` / `/` | Enter command or search mode, then return to insert mode |
-| `Esc` | Clear a pending count or `d`, or go to normal mode |
+See the [insert mode reference](./guide/command.md#insert-mode) for the full list and examples.
 
 - Every command is one undo step, such as `3x` or `de`. A run of `Space`, `Backspace`, and
   `Shift-Backspace` presses is one step, like a run of typed text in vim.
@@ -156,36 +93,14 @@ Insert mode types no text, so it takes vim's editing keys. Counts come first, as
 
 ### Command mode
 
-| Command | Notes | Example |
-|---------|-------------|---------|
-| `:q` | Quit. If a track has unsaved changes, tgv stays open and names it. | |
-| `:q!` | Quit without writing tracks | |
-| `:w` | Write the focused BED track to its file | |
-| `:w _path_` | Write an untitled track to the path, which becomes its file. For a track with a file, write a copy; the track keeps its own file. | `:w ./peaks.bed` |
-| `:wa` | Write every modified BED track. Untitled tracks are skipped and named. | |
-| `:wq [_path_]` | `:w`, then `:q` | |
-| `:wqa` / `:xa` | `:wa`, then `:q` | |
-| `:ws _name_` | Save the session to `~/.tgv/sessions/_name_.toml`, or to a path | `:ws brca`, `:ws ./brca.toml` |
-| `:ws` | Save to the active session (from `--resume` or the last `:ws _name_`) | |
-| `:wsq [_name_]` | Save the session like `:ws` and quit. Refuses while tracks have unsaved changes, like `:q`. | `:wsq brca` |
-| `:new` | Create an untitled BED track below the focused track, and focus it | |
-| `:e _path_…` / `:open _path_…` | Add file tracks | `:e /data/simple.vcf /data/simple.bed` |
-| `:ls` / `:contigs` | List contigs (`j/k` or arrow keys to select, `{`/`}` to move by 30, `Esc`, `Enter`) | |
-| `:paired` | Show all alignment tracks as read pairs, clearing their sort and filter | |
-| `:clear` / `:default` | Restore the default display on all alignment tracks | |
-| `Esc` | Return to normal or insert mode, whichever you came from | |
+Press `:` to enter a command. See the [command reference](./guide/command.md#command-mode)
+for the full list of commands, aliases, and examples.
 
 ### Search mode
 
 With HGVS data prepared, `/` also accepts RefSeq genomic and transcript expressions, and gene-based coding or protein positions, such as `NC_000012.12:g.25245350`, `NM_004985.5:c.35G>A`, and `KRAS:p.12`. HGVS search uses local hg38 or hg19 data. Loading it takes a few seconds, in the background; a search made while it loads runs once it is ready. Gene searches use the preferred transcript in the configured gene track.
 
-| Command | Notes | Example |
-|---------|-------------|---------|
-| `/_pos_` | Go to position on same contig | `/1000` |
-| `/_contig_:_pos_` | Go to position on specific contig | `/17:7572659` |
-| `/_contig_:_start_-_end_` | Show a region, zoomed to fit. Commas are allowed. | `/chr1:1,000-2,000`, `/1000-2000` |
-| `/_gene_` | Go to `_gene_` | `/KRAS` |
-| `Esc` | Return to normal or insert mode, whichever you came from | |
+See the [search mode reference](./guide/command.md#search-mode) for the full list and examples.
 
 ## Mouse and sidebar
 

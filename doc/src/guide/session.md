@@ -119,6 +119,4 @@ In the app:
   The saved session becomes the active session.
 - `:ws` saves to the active session: the one passed to `--resume`, or the last one saved
   with `:ws <name>`. If there is no active session, tgv shows an error.
-- `:wsq [...]` saves like `:ws` and then quits. If the save fails, or a track has unsaved
-  changes, the app stays open.
-- `:w` writes BED tracks, not sessions. See [Editing BED tracks](./usage.md#editing-bed-tracks).
+- `:w` writes BED tracks, not sessions. See [Editing BED tracks](../usage.md#editing-bed-tracks).

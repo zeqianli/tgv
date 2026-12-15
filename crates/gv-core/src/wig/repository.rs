@@ -2,6 +2,7 @@ use super::wig::{WigBuilder, WigColumns, WigSchema, WigTable};
 use crate::{
     alignment::is_url,
     error::Error,
+    formats::FileFormat,
     intervals::{Region, is_ucsc_data_line},
     object_storage::{index_contigs, read_local_tabix_or_csi_index},
 };
@@ -348,11 +349,12 @@ impl PlainBedGraph {
             }
         };
         let file = File::open(path).map_err(failed("open the bedGraph"))?;
-        let lines: Box<dyn BufRead> = if path.to_lowercase().ends_with(".gz") {
-            Box::new(BufReader::new(bgzf::io::Reader::new(file)))
-        } else {
-            Box::new(BufReader::new(file))
-        };
+        let lines: Box<dyn BufRead> =
+            if FileFormat::from_path(path) == Some(FileFormat::BgzippedBedGraph) {
+                Box::new(BufReader::new(bgzf::io::Reader::new(file)))
+            } else {
+                Box::new(BufReader::new(file))
+            };
         let mut contigs: Vec<String> = Vec::new();
         let mut columns: HashMap<String, WigColumns> = HashMap::new();
         for line in lines.lines() {
@@ -584,33 +586,27 @@ pub enum WigRepositoryEnum {
 
 impl WigRepositoryEnum {
     pub fn new(path: &str) -> Result<Self, Error> {
-        let lower = path.to_lowercase();
-        let is_bigwig = lower.ends_with(".bw") || lower.ends_with(".bigwig");
-        let is_wig = lower.ends_with(".wig") || lower.ends_with(".wiggle");
+        let format = FileFormat::from_path(path);
         if is_url(path) {
             return Err(Error::UnsupportedRemoteFormat {
                 url: path.to_owned(),
-                format: if is_bigwig {
-                    "bigWig"
-                } else if is_wig {
-                    "wiggle"
-                } else {
-                    "bedGraph"
-                },
+                format: format
+                    .map(|format| format.spec().name)
+                    .unwrap_or(FileFormat::BedGraph.spec().name),
             });
         }
-        if is_bigwig {
-            return Ok(Self::BigWig(BigWig::open(path)?));
+        match format {
+            Some(FileFormat::BigWig) => Ok(Self::BigWig(BigWig::open(path)?)),
+            Some(FileFormat::Wiggle) => Ok(Self::PlainWig(PlainWig::open(path)?)),
+            Some(FileFormat::BgzippedBedGraph) => {
+                if let Some(index) = read_local_tabix_or_csi_index(path)? {
+                    Ok(Self::IndexedBedGraph(IndexedBedGraph::open(path, index)?))
+                } else {
+                    Ok(Self::PlainBedGraph(PlainBedGraph::open(path)?))
+                }
+            }
+            _ => Ok(Self::PlainBedGraph(PlainBedGraph::open(path)?)),
         }
-        if is_wig {
-            return Ok(Self::PlainWig(PlainWig::open(path)?));
-        }
-        if lower.ends_with(".gz")
-            && let Some(index) = read_local_tabix_or_csi_index(path)?
-        {
-            return Ok(Self::IndexedBedGraph(IndexedBedGraph::open(path, index)?));
-        }
-        Ok(Self::PlainBedGraph(PlainBedGraph::open(path)?))
     }
 
     pub fn path(&self) -> &str {
