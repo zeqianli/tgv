@@ -8,11 +8,11 @@ which arguments the parser accepts and how the reference shows them.
 
 Define keyboard shortcuts in the `bindings!` declarations in
 `crates/gv-viewer/src/bindings.rs`. Each bracketed sequence is an alternative
-for the same action. Shared bindings apply to both normal and insert modes.
+for the same action. `NormalAndInsert` bindings apply to both normal and insert modes.
 
 For an action with a numeric parameter, group the shortcuts under one
 declaration such as `@Left(columns: u64)`. Each row supplies the value and
-its key sequences. The interpreter receives the value in `Shared::Left(columns)`,
+its key sequences. The interpreter receives the value in `NormalAndInsert::Left(columns)`,
 and the description uses the same `columns` value. Keep step sizes in these
 rows so changing a shortcut updates both behavior and documentation.
 

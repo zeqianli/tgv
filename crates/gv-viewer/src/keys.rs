@@ -1,4 +1,4 @@
-use crate::bindings::{Insert, Normal, Shared, starts_sequence};
+use crate::bindings::{Insert, Normal, NormalAndInsert, starts_sequence};
 use crate::keyboard::InputMode;
 use crate::message::{
     Action, ColumnSpan, CursorAfter, Direction, EditAction, FocusMove, InputAction, Motion,
@@ -131,7 +131,7 @@ impl PendingKeys {
 
     fn interpret(&mut self, key: Key, mode: Mode) -> Result<Option<Vec<Action>>, crate::Error> {
         let plain = Key::from(key.code);
-        if Shared::lookup(&[plain]) == Some(Shared::Cancel) {
+        if NormalAndInsert::lookup(&[plain]) == Some(NormalAndInsert::Cancel) {
             // As in vim, the first Esc only cancels pending input.
             let pending = self.typed.len() > key_name(key).len();
             return Ok(Some(match mode {
@@ -159,7 +159,7 @@ impl PendingKeys {
             pair = [first, stroke];
             &pair[..]
         } else {
-            if starts_sequence(Shared::ALL, stroke)
+            if starts_sequence(NormalAndInsert::ALL, stroke)
                 || match mode {
                     Mode::Normal => starts_sequence(Normal::ALL, stroke),
                     Mode::Insert(_) => starts_sequence(Insert::ALL, stroke),
@@ -189,8 +189,8 @@ impl PendingKeys {
         let count = self.total_count();
         let columns = count as u64;
         let without_count = self.count.is_none();
-        if let Some(binding) = Shared::lookup(keys) {
-            use Shared::*;
+        if let Some(binding) = NormalAndInsert::lookup(keys) {
+            use NormalAndInsert::*;
             let focus = |movement| Ok(Some(vec![InputAction::MoveFocus(movement).into()]));
             let word = |motion, big| self.motion(mode, Motion::Word { motion, big, count });
             let horizontal = |direction, step| {

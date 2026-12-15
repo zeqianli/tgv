@@ -17,7 +17,7 @@
 ## Code preference
 
 - Use Rust 2024 edition.
-- Agents should **never** write comments in code. This includes `//` comments, doc comments (`///` and `//!`), and module-level documentation.
+- Agents must **never** write or rewrite human-readable text in the project unless the user explicitly requests that writing. This includes key binding and command descriptions, help text, UI copy, documentation, and code comments (`//`, `///`, and `//!`). A request to implement or refactor a feature does not grant permission to write its descriptions. Preserve existing wording and ask the user for any missing text.
 - If you see comments that are not informative on top of the existing code (e.g. variable names, function names), prompt the user if they can be deleted. Otherwise don't delete exisiting comments (they may be human written).
 - **Builder patterns** for complex construction 
 - **Type states** encoded in generics when state transitions matter

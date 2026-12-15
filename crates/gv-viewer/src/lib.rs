@@ -2,6 +2,7 @@ pub mod bindings;
 pub mod colors;
 pub mod command;
 pub mod error;
+mod input_macros;
 pub mod jumps;
 pub mod keyboard;
 pub mod keys;

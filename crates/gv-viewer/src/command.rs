@@ -1,90 +1,10 @@
+use crate::input_macros::{commands, search_forms};
 use crate::message::{Action, InputAction, NavigationAction, SessionAction, TrackAction};
 use gv_core::{
     message::{AlignmentDisplayOption, Movement, Zoom},
     reference::Reference,
     settings::expand_tilde,
 };
-
-enum Handler {
-    Simple(fn() -> Action),
-    OptionalPath(fn(Option<String>) -> Action),
-    OptionalSession(fn(Option<String>) -> Action),
-    Paths(fn(Vec<String>) -> Action),
-    Reference(fn(Reference) -> Action),
-}
-
-pub struct CommandSpec {
-    pub name: &'static str,
-    pub aliases: &'static [&'static str],
-    pub ignore_case: bool,
-    pub description: &'static str,
-    pub examples: &'static [&'static str],
-    handler: Handler,
-}
-
-impl CommandSpec {
-    pub fn names(&self) -> impl Iterator<Item = &'static str> {
-        std::iter::once(self.name).chain(self.aliases.iter().copied())
-    }
-
-    pub fn matches(&self, name: &str) -> bool {
-        self.names().any(|candidate| {
-            if self.ignore_case {
-                candidate.eq_ignore_ascii_case(name)
-            } else {
-                candidate == name
-            }
-        })
-    }
-
-    pub fn syntax(&self) -> String {
-        let arguments = match self.handler {
-            Handler::Simple(_) => "",
-            Handler::OptionalPath(_) => " [path]",
-            Handler::OptionalSession(_) => " [name-or-path]",
-            Handler::Paths(_) => " <path>…",
-            Handler::Reference(_) => " <reference>",
-        };
-        format!(":{}{arguments}", self.name)
-    }
-}
-
-macro_rules! commands {
-    (@handler Simple: $action:expr) => { Handler::Simple(|| Action::from($action)) };
-    (@handler $args:ident: $make:expr) => { Handler::$args(|arg| Action::from(($make)(arg))) };
-    (@case) => { false };
-    (@case $ignore_case:literal) => { $ignore_case };
-    ($(
-        $variant:ident($name:literal $(, $alias:literal)*) {
-            $(ignore_case: $ignore_case:literal,)?
-            description: $description:literal,
-            $(examples: [$($example:literal),*],)?
-            handler: $kind:ident($make:expr),
-        }
-    )*) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        pub enum Command {
-            $($variant),*
-        }
-
-        impl Command {
-            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
-
-            pub const fn spec(self) -> CommandSpec {
-                match self {
-                    $(Self::$variant => CommandSpec {
-                        name: $name,
-                        aliases: &[$($alias),*],
-                        ignore_case: commands!(@case $($ignore_case)?),
-                        description: $description,
-                        examples: &[$($($example),*)?],
-                        handler: commands!(@handler $kind: $make),
-                    }),*
-                }
-            }
-        }
-    };
-}
 
 commands! {
     Quit("q") {
@@ -156,6 +76,59 @@ commands! {
     }
 }
 
+search_forms! {
+    Position("<position>", "Go to a position on the current contig.", "1000"),
+    ContigPosition("<contig>:<position>", "Go to a position on another contig.", "17:7572659"),
+    Region("<start>-<end>", "Fit a region on the current contig.", "1000-2000"),
+    ContigRegion("<contig>:<start>-<end>", "Fit a region on a named contig.", "chr1:1,000-2,000"),
+    Gene("<gene>", "Go to a gene.", "KRAS"),
+    Hgvs("<accession>:<expression>", "Find an HGVS expression using local annotation data.", "NM_004985.5:c.35G>A"),
+}
+
+enum Handler {
+    Simple(fn() -> Action),
+    OptionalPath(fn(Option<String>) -> Action),
+    OptionalSession(fn(Option<String>) -> Action),
+    Paths(fn(Vec<String>) -> Action),
+    Reference(fn(Reference) -> Action),
+}
+
+pub struct CommandSpec {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub ignore_case: bool,
+    pub description: &'static str,
+    pub examples: &'static [&'static str],
+    handler: Handler,
+}
+
+impl CommandSpec {
+    pub fn names(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.name).chain(self.aliases.iter().copied())
+    }
+
+    pub fn matches(&self, name: &str) -> bool {
+        self.names().any(|candidate| {
+            if self.ignore_case {
+                candidate.eq_ignore_ascii_case(name)
+            } else {
+                candidate == name
+            }
+        })
+    }
+
+    pub fn syntax(&self) -> String {
+        let arguments = match self.handler {
+            Handler::Simple(_) => "",
+            Handler::OptionalPath(_) => " [path]",
+            Handler::OptionalSession(_) => " [name-or-path]",
+            Handler::Paths(_) => " <path>…",
+            Handler::Reference(_) => " <reference>",
+        };
+        format!(":{}{arguments}", self.name)
+    }
+}
+
 pub fn parse(input: &str) -> Result<Vec<Action>, crate::Error> {
     let input = input.trim();
     let (name, arguments) = input.split_once(char::is_whitespace).unwrap_or((input, ""));
@@ -221,31 +194,6 @@ pub struct SearchSpec {
     pub syntax: &'static str,
     pub description: &'static str,
     pub example: &'static str,
-}
-
-macro_rules! search_forms {
-    ($($form:ident($syntax:literal, $description:literal, $example:literal),)*) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        pub enum SearchForm { $($form),* }
-
-        impl SearchForm {
-            pub const ALL: &'static [SearchSpec] = &[$(SearchSpec {
-                form: Self::$form,
-                syntax: $syntax,
-                description: $description,
-                example: $example,
-            }),*];
-        }
-    };
-}
-
-search_forms! {
-    Position("<position>", "Go to a position on the current contig.", "1000"),
-    ContigPosition("<contig>:<position>", "Go to a position on another contig.", "17:7572659"),
-    Region("<start>-<end>", "Fit a region on the current contig.", "1000-2000"),
-    ContigRegion("<contig>:<start>-<end>", "Fit a region on a named contig.", "chr1:1,000-2,000"),
-    Gene("<gene>", "Go to a gene.", "KRAS"),
-    Hgvs("<accession>:<expression>", "Find an HGVS expression using local annotation data.", "NM_004985.5:c.35G>A"),
 }
 
 pub fn parse_search(input: &str) -> Result<Vec<Action>, crate::Error> {

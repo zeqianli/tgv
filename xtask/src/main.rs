@@ -1,6 +1,6 @@
 use clap::Parser;
 use gv_viewer::{
-    bindings::{Binding, BindingAction, Contig, Insert, Line, Normal, Shared},
+    bindings::{Binding, BindingAction, Contig, Insert, Line, Normal, NormalAndInsert},
     command::{self, Command, SearchForm},
     keys::{Key, KeyCode},
 };
@@ -96,14 +96,18 @@ fn shortcut(keys: &[Key]) -> String {
 
 fn key_table<T: BindingAction>(
     bindings: &[Binding<T>],
-    shared: &[Binding<Shared>],
+    normal_and_insert: &[Binding<NormalAndInsert>],
 ) -> Result<String, Box<dyn Error>> {
     let mut table = String::from("| Keys | Action |\n|---|---|\n");
     let mut seen: Vec<&[Key]> = Vec::new();
     let rows = bindings
         .iter()
         .map(|b| (b.keys, b.action.description()))
-        .chain(shared.iter().map(|b| (b.keys, b.action.description())));
+        .chain(
+            normal_and_insert
+                .iter()
+                .map(|b| (b.keys, b.action.description())),
+        );
     for (keys, description) in rows {
         let mut labels = Vec::new();
         for &sequence in keys {
@@ -161,8 +165,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .join(directory);
     let tables = [
         ("commands", command_table()?),
-        ("normal", key_table(Normal::ALL, Shared::ALL)?),
-        ("insert", key_table(Insert::ALL, Shared::ALL)?),
+        ("normal", key_table(Normal::ALL, NormalAndInsert::ALL)?),
+        ("insert", key_table(Insert::ALL, NormalAndInsert::ALL)?),
         ("contigs", key_table(Contig::ALL, &[])?),
         ("line", key_table(Line::ALL, &[])?),
         ("search", search_table()?),
