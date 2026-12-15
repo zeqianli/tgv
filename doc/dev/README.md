@@ -20,7 +20,7 @@ Add search forms to `search_forms!` in the `search` module and return the
 matching form from the parser.
 
 Run `cargo xtask docs` from the workspace root and include the updated files
-under `doc/src/guide/generated/` in the same change. The generator checks
+under `doc/src/generated/` in the same change. The generator checks
 for conflicting names and key sequences and parses command and search examples
 without executing them.
 CI runs `cargo xtask docs --check` to detect missing or stale output.

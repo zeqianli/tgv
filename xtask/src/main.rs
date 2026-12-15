@@ -1,3 +1,5 @@
+mod cli;
+
 use clap::Parser;
 use gv_viewer::{
     bindings::{Binding, BindingAction, Command, Contig, Insert, Normal, NormalAndInsert, Search},
@@ -166,10 +168,11 @@ fn search_table() -> Result<String, Box<dyn Error>> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let Task::Docs { check } = Task::parse();
-    let directory = "doc/src/guide/generated";
+    let directory = "doc/src/generated";
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join(directory);
+    let cli_docs = cli::render()?;
     let tables = [
         ("commands", command_table()?),
         ("normal", key_table(Normal::ALL, NormalAndInsert::ALL)?),
@@ -178,6 +181,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("command-keys", key_table(Command::ALL, &[])?),
         ("search-keys", key_table(Search::ALL, &[])?),
         ("search", search_table()?),
+        ("cli-options", cli_docs.options),
+        ("cli-subcommands", cli_docs.subcommands),
     ];
     let mut stale = Vec::new();
     for (name, table) in tables {

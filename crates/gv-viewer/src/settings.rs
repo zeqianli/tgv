@@ -1,5 +1,3 @@
-//! Settings for a viewer, and the command line options that every front end accepts.
-
 use crate::message::NavigationAction;
 use crate::{
     colors::{DARK_THEME, Palette},
@@ -34,15 +32,9 @@ impl From<UcscHostCli> for UcscHost {
     }
 }
 
-/// The command line options that open a viewer, shared by every front end.
 #[derive(Args, Clone, Debug)]
 pub struct ViewerArgs {
-    /// Input files. Supported track formats: .bam, .cram, .vcf, .vcf.gz, .vcf.bgz, .bcf, .bed, .bed.gz, .bb, .bigbed.
-    /// Bgzipped VCF and BED files with a .tbi or .csi index, BCF files with a .csi index, and
-    /// bigBed files load by region.
-    /// BAM and CRAM index files are inferred automatically as .bam.bai and .cram.crai.
-    /// CRAM files decode with the viewer reference.
-    /// To set the viewer reference, including a custom FASTA or 2bit file, use -g.
+    /// Input files.
     #[arg(value_name = "files")]
     pub files: Vec<String>,
 
@@ -58,19 +50,19 @@ pub struct ViewerArgs {
     pub reference: Option<String>,
 
     /// Do not display the reference genome.
-    /// This flag cannot be used when no alignment file is provided.
+    /// Requires at least one input file.
     #[arg(long)]
     pub no_reference: bool,
 
-    /// Always use the local cache. Quit if the local cache is not available.
+    /// Always use the local resources
     #[arg(long, default_value_t = false)]
     pub offline: bool,
 
-    /// Always use the UCSC DB / API.
+    /// Always use the online resources (e.g. UCSC DB / API).
     #[arg(long, default_value_t = false)]
     pub online: bool,
 
-    /// [For development only] Save all log information in the log file.
+    /// Debug mode
     #[arg(long)]
     pub debug: bool,
 
@@ -88,8 +80,7 @@ pub struct ViewerArgs {
     #[arg(long, value_enum)]
     pub phred: Option<QualityEncodingSetting>,
 
-    /// Skip alignments with a mapping quality (MAPQ) below this value, as in `samtools view -q`.
-    /// Alignments without a MAPQ (255) are kept. Defaults to 0, which keeps every alignment.
+    /// Minimum mapping quality (MAPQ) for alignment files.
     #[arg(long = "min-mapq", value_name = "MAPQ")]
     pub min_mapq: Option<u8>,
 
