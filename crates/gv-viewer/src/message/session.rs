@@ -12,7 +12,5 @@ pub enum SessionAction {
     SaveSession(Option<String>),
     SaveAndQuit(Option<String>),
     WriteTrack(Option<String>),
-    WriteAll,
     WriteAndQuit(Option<String>),
-    WriteAllAndQuit,
 }

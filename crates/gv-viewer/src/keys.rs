@@ -203,8 +203,10 @@ impl PendingKeys {
                 )
             };
             return match binding {
-                Left(step) => horizontal(Direction::Left, step),
-                Right(step) => horizontal(Direction::Right, step),
+                Left => horizontal(Direction::Left, 1),
+                FarLeft(step) => horizontal(Direction::Left, step),
+                Right => horizontal(Direction::Right, 1),
+                FarRight(step) => horizontal(Direction::Right, step),
                 NextStart => word(WordMotion::NextStart, false),
                 PreviousStart => word(WordMotion::PreviousStart, false),
                 NextEnd => word(WordMotion::NextEnd, false),
@@ -245,8 +247,10 @@ impl PendingKeys {
         // normal mode, and through the edit history in insert mode.
         let action = match mode {
             Mode::Normal => match Normal::lookup(keys).ok_or_else(|| self.invalid(mode))? {
-                Normal::Down(rows) => Scroll::Down(count * rows).into(),
-                Normal::Up(rows) => Scroll::Up(count * rows).into(),
+                Normal::Down => Scroll::Down(count).into(),
+                Normal::PageDown(rows) => Scroll::Down(count * rows).into(),
+                Normal::Up => Scroll::Up(count).into(),
+                Normal::PageUp(rows) => Scroll::Up(count * rows).into(),
                 Normal::Top => Scroll::Top.into(),
                 Normal::Bottom => Scroll::Bottom.into(),
                 Normal::Forward => Action::Navigate(NavigationAction::JumpForward),
@@ -262,9 +266,14 @@ impl PendingKeys {
                 let Some(binding) = Insert::lookup(keys) else {
                     // Insert mode stays on one track.
                     return match Normal::lookup(keys) {
-                        Some(Normal::Down(_) | Normal::Up(_) | Normal::Top | Normal::Bottom) => {
-                            Ok(Some(Vec::new()))
-                        }
+                        Some(
+                            Normal::Down
+                            | Normal::Up
+                            | Normal::PageDown(_)
+                            | Normal::PageUp(_)
+                            | Normal::Top
+                            | Normal::Bottom,
+                        ) => Ok(Some(Vec::new())),
                         // Insert mode is already on.
                         Some(Normal::Insert | Normal::Append) => Ok(Some(Vec::new())),
                         _ => Err(self.invalid(mode)),

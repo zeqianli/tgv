@@ -21,11 +21,7 @@ supports desktop shortcuts.
 Press `:` in normal or insert mode, type a command, and press `Enter` to run it.
 Press `Esc` to cancel and return to the mode you started in.
 
-### Editing a command or search
-
-These keys work in both command and search modes.
-
-{{#include generated/line.md}}
+{{#include generated/command-keys.md}}
 
 ### Available commands
 
@@ -43,7 +39,9 @@ and paths work.
 ## Search mode
 
 Press `/` in normal or insert mode, enter a query, and press `Enter`.
-The [line editing keys](#editing-a-command-or-search) also work here.
+
+{{#include generated/search-keys.md}}
+
 Positions start at 1, and a range includes both endpoints. Commas in numbers
 are optional.
 

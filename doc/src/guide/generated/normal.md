@@ -6,16 +6,16 @@
 | `K` | Scroll up 30 rows. |
 | `gg` | Scroll to the first row. |
 | `gG` | Scroll to the last row. |
-| `i` | Edit the focused BED track at the cursor. |
-| `a` | Move right one column and enter insert mode. |
-| `u` | Go back in the jump history. |
-| `Ctrl-r` | Go forward in the jump history. |
-| `h`, `Left` | Move left one column. |
-| `H` | Move left 30 columns. |
-| `l`, `Right` | Move right one column. |
-| `L` | Move right 30 columns. |
-| `z` | Zoom in by a factor of 2. |
-| `o` | Zoom out by a factor of 2. |
+| `i` | Enter insert mode to edit the focused BED track. |
+| `a` | Enter insert mode and move right one column to edit the focused BED track.  |
+| `u` | Undo the last navigation. |
+| `Ctrl-r` | Redo the last navigation. |
+| `h`, `Left` | Move left by 1 units. |
+| `H` | Move left by 30 units. |
+| `l`, `Right` | Move right by 1 columns. |
+| `L` | Move right by 30 columns. |
+| `z` | Zoom in by 2X. |
+| `o` | Zoom out by 2X. |
 | `Esc` | Cancel pending input. In insert mode, return to normal mode if nothing is pending. |
 | `:` | Enter command mode. |
 | `/` | Enter search mode. |
@@ -23,10 +23,10 @@
 | `b` | Move to the start of the previous feature. |
 | `e` | Move to the end of the next feature. |
 | `ge` | Move to the end of the previous feature. |
-| `W` | Like `w`, by gene on reference and alignment tracks. |
-| `B` | Like `b`, by gene on reference and alignment tracks. |
-| `E` | Like `e`, by gene on reference and alignment tracks. |
-| `gE` | Like `ge`, by gene on reference and alignment tracks. |
+| `W` | Move to the start of the next FEATURE. |
+| `B` | Move to the start of the previous FEATURE. |
+| `E` | Move to the end of the next FEATURE. |
+| `gE` | Move to the end of the previous FEATURE. |
 | `s` | Toggle the sidebar. |
 | `Ctrl-j`, `Ctrl-Down`, `Ctrl-w j`, `Ctrl-w Down` | Focus the next track, stopping at the last track. |
 | `Ctrl-k`, `Ctrl-Up`, `Ctrl-w k`, `Ctrl-w Up` | Focus the previous track, stopping at the first track. |

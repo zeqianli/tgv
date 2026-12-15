@@ -1,8 +1,8 @@
 | Keys | Action |
 |---|---|
-| `j`, `Down` | Select the next contig. |
-| `k`, `Up` | Select the previous contig. |
-| `}` | Move down 30 contigs. |
-| `{` | Move up 30 contigs. |
-| `Enter` | Jump to the selected contig. |
-| `Esc` | Close the list without moving. |
+| `j`, `Down` | Move down by 1 contig. |
+| `k`, `Up` | Move up by 1 contig. |
+| `}` | Move down by 30 contigs. |
+| `{` | Move up by 30 contigs. |
+| `Enter` | Switch to the selected contig and enter normal mode |
+| `Esc` | Return to normal mode without switching contig. |

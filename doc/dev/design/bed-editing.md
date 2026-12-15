@@ -253,9 +253,7 @@ area shares these items:
 |---|---|
 | `:w` | Write the focused BED track to its file. Untitled tracks need a path: `untitled-1 has no file name. Use :w <path>.` Other tracks: `:w writes BED tracks. Use :ws to save the session.` |
 | `:w <path>` | Untitled track: write it to the path, which becomes the track's file. Named track: write a copy, and the track still points to its own file, as in vim (`Wrote a copy to <path>. peaks.bed still has unsaved changes.`). |
-| `:wa` | Write every modified BED track. Untitled tracks are skipped and named in the message. |
 | `:wq [path]` | `:w`, then `:q`. |
-| `:wqa` / `:xa` | `:wa`, then `:q`. |
 | `:q` | Quit. If any track is modified: `peaks.bed has unsaved changes. Use :w, or :q! to quit without writing.` |
 | `:q!` | Quit without writing. |
 | `:ws [name\|path]` | Save the session (the old `:w`). |

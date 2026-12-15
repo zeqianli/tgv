@@ -1,5 +1,5 @@
 use crate::{
-    bindings::{Contig, Line},
+    bindings::{Command, Contig, Search},
     keys::{Key, KeyCode, Mode, PendingKeys},
     message::{Action, InputAction, Movement, NavigationAction},
     viewer::Scene,
@@ -99,7 +99,8 @@ impl KeyboardState {
             return Ok(Vec::new());
         };
         let len = state.contig_header.contigs.len();
-        let delta = match binding {
+        let cursor = self.contig_list_cursor;
+        let index = match binding {
             Contig::Jump if len == 0 => return Ok(Vec::new()),
             Contig::Jump | Contig::Cancel => {
                 let mut actions = vec![
@@ -111,59 +112,58 @@ impl KeyboardState {
                 }
                 return Ok(actions);
             }
-            Contig::Move(delta) => delta,
-        };
-        let index = self
-            .contig_list_cursor
-            .saturating_add_signed(delta)
-            .min(len.saturating_sub(1));
+            Contig::Next => cursor.saturating_add(1),
+            Contig::Previous => cursor.saturating_sub(1),
+            Contig::PageDown(n) => cursor.saturating_add(n),
+            Contig::PageUp(n) => cursor.saturating_sub(n),
+        }
+        .min(len.saturating_sub(1));
         Ok(vec![Action::Navigate(NavigationAction::SelectContig(
             index,
         ))])
     }
 
+    fn leave_line(&self) -> Vec<Action> {
+        vec![
+            InputAction::ClearAllKeyRegisters.into(),
+            InputAction::SwitchInputMode(self.shown_mode().into()).into(),
+        ]
+    }
+
     /// Edit the command line, shared by command and search mode. Enter submits the line to
     /// `submit`.
-    fn handle_command_line(
-        &mut self,
-        key_event: Key,
-        submit: fn(&str) -> Result<Vec<Action>, crate::Error>,
-    ) -> Result<Vec<Action>, crate::Error> {
-        match Line::lookup(&[key_event.code.into()]) {
-            Some(binding @ (Line::Cancel | Line::Submit)) => {
-                let mut actions = vec![
-                    InputAction::ClearAllKeyRegisters.into(),
-                    InputAction::SwitchInputMode(self.shown_mode().into()).into(),
-                ];
-                if binding == Line::Submit {
-                    match submit(&self.command) {
-                        Ok(submitted) => actions.extend(submitted),
-                        Err(error) => actions.push(Action::message(error.to_string())),
-                    }
-                }
-                return Ok(actions);
-            }
-            Some(binding @ (Line::Backspace | Line::Left)) => {
-                if let Some(c) = self.command[..self.command_cursor].chars().next_back() {
-                    self.command_cursor -= c.len_utf8();
-                    if binding == Line::Backspace {
-                        self.command.remove(self.command_cursor);
-                    }
-                }
-            }
-            Some(Line::Right) => {
-                if let Some(c) = self.command[self.command_cursor..].chars().next() {
-                    self.command_cursor += c.len_utf8();
-                }
-            }
-            None => {
-                let KeyCode::Char(c) = key_event.code else {
-                    return Err(crate::Error::InvalidCommandKey(key_event));
-                };
-                self.command.insert(self.command_cursor, c);
-                self.command_cursor += c.len_utf8();
+    fn submit_line(&self, submit: fn(&str) -> Result<Vec<Action>, crate::Error>) -> Vec<Action> {
+        let mut actions = self.leave_line();
+        match submit(&self.command) {
+            Ok(submitted) => actions.extend(submitted),
+            Err(error) => actions.push(Action::message(error.to_string())),
+        }
+        actions
+    }
+
+    fn move_left(&mut self, backspace: bool) -> Vec<Action> {
+        if let Some(c) = self.command[..self.command_cursor].chars().next_back() {
+            self.command_cursor -= c.len_utf8();
+            if backspace {
+                self.command.remove(self.command_cursor);
             }
         }
+        vec![InputAction::CommandChanged.into()]
+    }
+
+    fn move_right(&mut self) -> Vec<Action> {
+        if let Some(c) = self.command[self.command_cursor..].chars().next() {
+            self.command_cursor += c.len_utf8();
+        }
+        vec![InputAction::CommandChanged.into()]
+    }
+
+    fn type_character(&mut self, key: Key) -> Result<Vec<Action>, crate::Error> {
+        let KeyCode::Char(c) = key.code else {
+            return Err(crate::Error::InvalidCommandKey(key));
+        };
+        self.command.insert(self.command_cursor, c);
+        self.command_cursor += c.len_utf8();
         Ok(vec![InputAction::CommandChanged.into()])
     }
 
@@ -174,10 +174,22 @@ impl KeyboardState {
     ) -> Result<Vec<Action>, crate::Error> {
         Ok(match self.mode {
             InputMode::Editing(mode) => self.pending.push(key_event, mode),
-            InputMode::Command(_) => self.handle_command_line(key_event, crate::command::parse),
-            InputMode::Search(_) => {
-                self.handle_command_line(key_event, crate::command::parse_search)
-            }
+            InputMode::Command(_) => match Command::lookup(&[key_event.code.into()]) {
+                Some(Command::Submit) => Ok(self.submit_line(crate::command::parse)),
+                Some(Command::Cancel) => Ok(self.leave_line()),
+                Some(Command::Backspace) => Ok(self.move_left(true)),
+                Some(Command::Left) => Ok(self.move_left(false)),
+                Some(Command::Right) => Ok(self.move_right()),
+                None => self.type_character(key_event),
+            },
+            InputMode::Search(_) => match Search::lookup(&[key_event.code.into()]) {
+                Some(Search::Submit) => Ok(self.submit_line(crate::search::parse)),
+                Some(Search::Cancel) => Ok(self.leave_line()),
+                Some(Search::Backspace) => Ok(self.move_left(true)),
+                Some(Search::Left) => Ok(self.move_left(false)),
+                Some(Search::Right) => Ok(self.move_right()),
+                None => self.type_character(key_event),
+            },
             InputMode::ContigList(_) => self.handle_contig_list(key_event, state),
             // KeyRegisterType::ContigListCommand => {
             //     self.contig_list_command.handle_key_event(key_event)
@@ -357,9 +369,9 @@ mod tests {
             Action::Input(InputAction::OpenContigList),
         ]
     )]
-    #[case::contigs(
+    #[case::contig_list_from_insert(
         InputMode::Command(Mode::Insert(1)),
-        "contigs",
+        "ls",
         vec![
             clear_all(),
             switch(InputMode::Editing(Mode::Insert(1))),

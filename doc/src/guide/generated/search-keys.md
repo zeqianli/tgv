@@ -1,6 +1,6 @@
 | Keys | Action |
 |---|---|
-| `Enter` | Run the command or search. |
+| `Enter` | Execute the search. |
 | `Esc` | Cancel and return to the previous mode. |
 | `Backspace` | Delete the character before the cursor. |
 | `Left` | Move the cursor left. |

@@ -1,8 +1,9 @@
 use clap::Parser;
 use gv_viewer::{
-    bindings::{Binding, BindingAction, Contig, Insert, Line, Normal, NormalAndInsert},
-    command::{self, Command, SearchForm},
+    bindings::{Binding, BindingAction, Command, Contig, Insert, Normal, NormalAndInsert, Search},
+    command,
     keys::{Key, KeyCode},
+    search::SearchForm,
 };
 use std::{error::Error, fmt::Write, fs, io, path::Path};
 
@@ -19,7 +20,7 @@ enum Task {
 fn command_table() -> Result<String, Box<dyn Error>> {
     let mut table = String::from("| Command | Description | Examples |\n|---|---|---|\n");
     let mut seen = Vec::new();
-    for command in Command::ALL {
+    for command in command::Command::ALL {
         let spec = command.spec();
         if spec.description.trim().is_empty() {
             return Err(format!("Missing description for :{}", spec.name).into());
@@ -168,7 +169,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("normal", key_table(Normal::ALL, NormalAndInsert::ALL)?),
         ("insert", key_table(Insert::ALL, NormalAndInsert::ALL)?),
         ("contigs", key_table(Contig::ALL, &[])?),
-        ("line", key_table(Line::ALL, &[])?),
+        ("command-keys", key_table(Command::ALL, &[])?),
+        ("search-keys", key_table(Search::ALL, &[])?),
         ("search", search_table()?),
     ];
     let mut stale = Vec::new();

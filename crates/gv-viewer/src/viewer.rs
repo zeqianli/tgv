@@ -715,19 +715,8 @@ impl<Z: Scale> Viewer<Z> {
                     render_events.push(RenderEvent::All);
                 }
 
-                Action::Session(SessionAction::WriteAll) => {
-                    let (Ok(message) | Err(message)) = self.write_all();
-                    messages.push(message);
-                    render_events.push(RenderEvent::All);
-                }
-
-                Action::Session(
-                    ref message @ (SessionAction::WriteAndQuit(_) | SessionAction::WriteAllAndQuit),
-                ) => {
-                    let written = match message {
-                        SessionAction::WriteAndQuit(path) => self.write_track(path.as_deref()),
-                        _ => self.write_all(),
-                    };
+                Action::Session(SessionAction::WriteAndQuit(path)) => {
+                    let written = self.write_track(path.as_deref());
                     render_events.push(RenderEvent::All);
                     match written {
                         Ok(written) => match self.unsaved_changes_message() {
@@ -1589,10 +1578,7 @@ impl<Z: Scale> Viewer<Z> {
             [name] => Some(format!(
                 "{name} has unsaved changes. Use :w, or :q! to quit without writing."
             )),
-            names => Some(format!(
-                "{} have unsaved changes. Use :wa, or :q! to quit without writing.",
-                join_names(names)
-            )),
+            names => Some(format!("{} have unsaved changes.", join_names(names))),
         }
     }
 
@@ -1624,45 +1610,6 @@ impl<Z: Scale> Viewer<Z> {
             }
             BedWrite::Copy { path, .. } => format!("Wrote a copy to {path}."),
         })
-    }
-
-    /// Writes every modified BED track that has a file. Returns the message to show, as an
-    /// error when a track is still modified afterwards.
-    fn write_all(&mut self) -> Result<String, String> {
-        let modified = self.modified_tracks();
-        if modified.is_empty() {
-            return Ok("No tracks have unsaved changes.".to_string());
-        }
-        let mut written = Vec::new();
-        let mut untitled = Vec::new();
-        let mut errors = Vec::new();
-        for id in modified {
-            let name = self.track_name(id);
-            if self.dataset.tracks.get(id).file_path.path().is_none() {
-                untitled.push(name);
-                continue;
-            }
-            match self.dataset.write_bed(id, None) {
-                Ok(_) => written.push(name),
-                Err(error) => errors.push(error.to_string()),
-            }
-        }
-        let mut parts = Vec::new();
-        if !written.is_empty() {
-            parts.push(format!("Wrote {}.", join_names(&written)));
-        }
-        match untitled.as_slice() {
-            [] => {}
-            [name] => parts.push(format!("{name} has no file name. Use :w <path>.")),
-            names => parts.push(format!(
-                "{} have no file names. Use :w <path> on each.",
-                join_names(names)
-            )),
-        }
-        let failed = !untitled.is_empty() || !errors.is_empty();
-        parts.extend(errors);
-        let message = parts.join(" ");
-        if failed { Err(message) } else { Ok(message) }
     }
 
     /// Notes about edited tracks for a saved session: untitled tracks are left out, and

@@ -11,6 +11,7 @@ pub mod menu;
 pub mod message;
 pub mod popup;
 pub mod prepare;
+pub mod search;
 pub mod session;
 pub mod settings;
 pub mod viewer;

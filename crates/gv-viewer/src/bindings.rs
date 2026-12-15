@@ -7,20 +7,12 @@ use crate::keys::{
 
 bindings! {
     NormalAndInsert {
-        @Left(columns: u64) {
-            1 [ch('h')] [plain(Left)],
-            30 [ch('H')],
-        } =>   format!("Move left by {columns} units."),
-        @Right(columns: u64) {
-            1 [ch('l')] [plain(Right)],
-            30 [ch('L')],
-        } => format!("Move right by {columns} columns."),
-        @ZoomIn(factor: u64) {
-            2 [ch('z')],
-        } => format!("Zoom in by {factor}X."),
-        @ZoomOut(factor: u64) {
-            2 [ch('o')],
-        } => format!("Zoom out by {factor}X."),
+        Left [ch('h')] [plain(Left)] => "Move left by 1 units.",
+        FarLeft(columns: u64 = 30) [ch('H')] => format!("Move left by {columns} units."),
+        Right [ch('l')] [plain(Right)] => "Move right by 1 columns.",
+        FarRight(columns: u64 = 30) [ch('L')] => format!("Move right by {columns} columns."),
+        ZoomIn(factor: u64 = 2) [ch('z')] => format!("Zoom in by {factor}X."),
+        ZoomOut(factor: u64 = 2) [ch('o')] => format!("Zoom out by {factor}X."),
         Cancel [plain(Esc)] => "Cancel pending input. In insert mode, return to normal mode if nothing is pending.",
         Command [ch(':')] => "Enter command mode.",
         Search [ch('/')] => "Enter search mode.",
@@ -44,26 +36,16 @@ bindings! {
 
 bindings! {
     Normal {
-        @Down(rows: usize) {
-            1 [ch('j')] [plain(Down)],
-            30 [ch('J')],
-        } => match rows {
-            1 => "Scroll down one row.".to_owned(),
-            n => format!("Scroll down {n} rows."),
-        },
-        @Up(rows: usize) {
-            1 [ch('k')] [plain(Up)],
-            30 [ch('K')],
-        } => match rows {
-            1 => "Scroll up one row.".to_owned(),
-            n => format!("Scroll up {n} rows."),
-        },
+        Down [ch('j')] [plain(Down)] => "Scroll down one row.",
+        PageDown(rows: usize = 30) [ch('J')] => format!("Scroll down {rows} rows."),
+        Up [ch('k')] [plain(Up)] => "Scroll up one row.",
+        PageUp(rows: usize = 30) [ch('K')] => format!("Scroll up {rows} rows."),
         Top [ch('g'), ch('g')] => "Scroll to the first row.",
         Bottom [ch('g'), ch('G')] => "Scroll to the last row.",
-        Insert [ch('i')] => "Edit the focused BED track at the cursor.",
-        Append [ch('a')] => "Move right one column and enter insert mode.",
-        Back [ch('u')] => "Go back in the jump history.",
-        Forward [ctrl(Char('r'))] => "Go forward in the jump history.",
+        Insert [ch('i')] => "Enter insert mode to edit the focused BED track.",
+        Append [ch('a')] => "Enter insert mode and move right one column to edit the focused BED track. ",
+        Back [ch('u')] => "Undo the last navigation.",
+        Forward [ctrl(Char('r'))] => "Redo the last navigation.",
     }
 }
 
@@ -82,25 +64,28 @@ bindings! {
 
 bindings! {
     Contig {
-        @Move(delta: isize) {
-            1 [ch('j')] [plain(Down)],
-            -1 [ch('k')] [plain(Up)],
-            30 [ch('}')],
-            -30 [ch('{')],
-        } => match delta {
-            1 => "Select the next contig.".to_owned(),
-            -1 => "Select the previous contig.".to_owned(),
-            n if n > 0 => format!("Move down {n} contigs."),
-            n => format!("Move up {} contigs.", n.unsigned_abs()),
-        },
-        Jump [plain(Enter)] => "Jump to the selected contig.",
-        Cancel [plain(Esc)] => "Close the list without moving.",
+        Next [ch('j')] [plain(Down)] => "Move down by 1 contig.",
+        Previous [ch('k')] [plain(Up)] => "Move up by 1 contig.",
+        PageDown(n: usize = 30) [ch('}')] => format!("Move down by {n} contigs."),
+        PageUp(n: usize = 30) [ch('{')] => format!("Move up by {n} contigs."),
+        Jump [plain(Enter)] => "Switch to the selected contig and enter normal mode",
+        Cancel [plain(Esc)] => "Return to normal mode without switching contig.",
     }
 }
 
 bindings! {
-    Line {
-        Submit [plain(Enter)] => "Run the command or search.",
+    Command {
+        Submit [plain(Enter)] => "Execute the command.",
+        Cancel [plain(Esc)] => "Cancel and return to the previous mode.",
+        Backspace [plain(Backspace)] => "Delete the character before the cursor.",
+        Left [plain(Left)] => "Move the cursor left.",
+        Right [plain(Right)] => "Move the cursor right.",
+    }
+}
+
+bindings! {
+    Search {
+        Submit [plain(Enter)] => "Execute the search.",
         Cancel [plain(Esc)] => "Cancel and return to the previous mode.",
         Backspace [plain(Backspace)] => "Delete the character before the cursor.",
         Left [plain(Left)] => "Move the cursor left.",

@@ -11,12 +11,12 @@ Define keyboard shortcuts in the `bindings!` declarations in
 for the same action. `NormalAndInsert` bindings apply to both normal and insert modes.
 
 For an action with a numeric parameter, group the shortcuts under one
-declaration such as `@Left(columns: u64)`. Each row supplies the value and
-its key sequences. The interpreter receives the value in `NormalAndInsert::Left(columns)`,
+declaration such as `FarLeft(columns: u64 = 30)`. Each row supplies the value and
+its key sequences. The interpreter receives the value in `NormalAndInsert::FarLeft(columns)`,
 and the description uses the same `columns` value. Keep step sizes in these
 rows so changing a shortcut updates both behavior and documentation.
 
-Add search forms to `search_forms!` in the command module and return the
+Add search forms to `search_forms!` in the `search` module and return the
 matching form from the parser.
 
 Run `cargo xtask docs` from the workspace root and include the updated files
