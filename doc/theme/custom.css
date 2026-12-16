@@ -24,3 +24,130 @@
 .format-tables td:nth-child(3) {
     width: 62%;
 }
+
+.viewer-tour {
+    container-type: inline-size;
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .2rem .8rem;
+    margin: 2rem 0;
+}
+
+.viewer-tour img {
+    height: auto;
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-bottom: 1rem;
+    border-radius: .5rem;
+}
+
+.viewer-tour button {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    padding: .4rem;
+    border: 0;
+    border-radius: .5rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 1.4rem;
+    line-height: 1.45;
+    text-align: left;
+    cursor: pointer;
+}
+
+.viewer-tour strong {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.viewer-tour b {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 1.65em;
+    height: 1.65em;
+    font-size: 1.2rem;
+    border-radius: 50%;
+    background: #155b72;
+    color: white;
+    box-shadow: 0 0 0 1px white;
+}
+
+.viewer-region {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    transition: background .12s, box-shadow .12s;
+}
+
+.viewer-region b {
+    position: absolute;
+    font-size: clamp(9px, 1.6cqw, 13px);
+}
+
+.viewer-tour button:nth-of-type(3n) .viewer-region b {
+    left: 8%;
+}
+
+.viewer-tour button:nth-of-type(3n + 2) .viewer-region b {
+    right: 26%;
+}
+
+.viewer-tour button:nth-of-type(3n + 4) .viewer-region b {
+    right: 57%;
+}
+
+.viewer-tour button:nth-last-of-type(2) .viewer-region b {
+    right: 6%;
+}
+
+.viewer-tour button:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--links) 13%, transparent);
+}
+
+.viewer-tour button:is(:hover, :focus-visible) .viewer-region {
+    background: #23cbe633;
+    box-shadow: inset 0 0 0 2px #14b8d4;
+}
+
+.viewer-tour button:is(:hover, :focus-visible) b {
+    background: #b84310;
+    z-index: 1;
+}
+
+.viewer-tip {
+    display: none;
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    width: max-content;
+    max-width: min(30rem, 70cqw);
+    padding: .7rem 1rem;
+    border-radius: .5rem;
+    background: #123441;
+    color: white;
+    box-shadow: 0 2px 10px #0005, 0 0 0 1px #fff6;
+    font-size: 1.4rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.viewer-tip-right {
+    transform: translate(1rem, -50%);
+}
+
+.viewer-tip-below {
+    transform: translate(-50%, 1rem);
+}
+
+.viewer-tip-above {
+    transform: translate(-50%, calc(-100% - 1rem));
+}
+
+.viewer-tour button:hover + .viewer-tip,
+.viewer-tour:not(:has(button:hover)) button:focus-visible + .viewer-tip {
+    display: block;
+}

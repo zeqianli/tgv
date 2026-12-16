@@ -1,5 +1,9 @@
 mod cli;
 mod formats;
+mod gui;
+mod mcp;
+mod tour;
+mod tui;
 
 use clap::Parser;
 use gv_viewer::{
@@ -17,6 +21,8 @@ enum Task {
     Docs {
         #[arg(long, help = "Check the committed reference without writing files")]
         check: bool,
+        #[arg(long, conflicts_with = "check")]
+        capture: bool,
     },
 }
 
@@ -168,28 +174,37 @@ fn search_table() -> Result<String, Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let Task::Docs { check } = Task::parse();
+    let Task::Docs { check, capture } = Task::parse();
     let directory = "doc/src/generated";
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join(directory);
+    if capture {
+        gui::capture(&root.join("gui"))?;
+        tui::capture(&root.join("tui"))?;
+        mcp::capture_sql_example(&root.join("mcp"))?;
+    }
     let cli_docs = cli::render()?;
     let tables = [
-        ("commands", command_table()?),
-        ("normal", key_table(Normal::ALL, NormalAndInsert::ALL)?),
-        ("insert", key_table(Insert::ALL, NormalAndInsert::ALL)?),
-        ("contigs", key_table(Contig::ALL, &[])?),
-        ("command-keys", key_table(Command::ALL, &[])?),
-        ("search-keys", key_table(Search::ALL, &[])?),
-        ("search", search_table()?),
-        ("cli-options", cli_docs.options),
-        ("cli-subcommands", cli_docs.subcommands),
-        ("formats", formats::render()?),
+        ("gui/overview.html", gui::render(&root.join("gui"))?),
+        ("tui/overview.html", tui::render(&root.join("tui"))?),
+        ("mcp/tools.md", mcp::render_tools()?),
+        ("mcp/sql-example.md", mcp::render_sql_example(&root.join("mcp"))?),
+        ("commands.md", command_table()?),
+        ("normal.md", key_table(Normal::ALL, NormalAndInsert::ALL)?),
+        ("insert.md", key_table(Insert::ALL, NormalAndInsert::ALL)?),
+        ("contigs.md", key_table(Contig::ALL, &[])?),
+        ("command-keys.md", key_table(Command::ALL, &[])?),
+        ("search-keys.md", key_table(Search::ALL, &[])?),
+        ("search.md", search_table()?),
+        ("cli-options.md", cli_docs.options),
+        ("cli-subcommands.md", cli_docs.subcommands),
+        ("formats.md", formats::render()?),
     ];
     let mut stale = Vec::new();
     for (name, table) in tables {
-        let path = root.join(format!("{name}.md"));
-        let relative = format!("{directory}/{name}.md");
+        let path = root.join(name);
+        let relative = format!("{directory}/{name}");
         match fs::read(&path) {
             Ok(bytes) if bytes == table.as_bytes() => continue,
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
@@ -200,7 +215,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         if check {
             stale.push(relative);
         } else {
-            fs::create_dir_all(&root)?;
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
             fs::write(path, table)?;
             println!("Updated {relative}");
         }

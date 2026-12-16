@@ -2,48 +2,29 @@
 
 ## Normal mode
 
-Start in normal mode to navigate the genome. Press the keys in a sequence one at
-a time. For example, `ge` means press `g`, then `e`. For `Ctrl-w j`, hold `Ctrl`
-while pressing `w`, release both keys, and press `j`.
+Most normal mode command supports a count prefix, similar to Vim (for example: `20h` moves left by 20 units.
 
-Put a count before a motion to repeat it. For example, `20h` moves left 20
-columns, and `3w` moves to the third following feature. See
 [how motions depend on the focused track](../usage.md#normal-mode).
 
 {{#include ../generated/normal.md}}
 
-In the terminal, `Ctrl-c` requests a quit like `:q`, and `Ctrl-z` suspends tgv.
-Run `fg` in the shell to resume it. The [graphical viewer](./gui.md) also
-supports desktop shortcuts.
-
 ## Command mode
 
-Press `:` in normal or insert mode, type a command, and press `Enter` to run it.
-Press `Esc` to cancel and return to the mode you started in.
+Enter command mode from normal mode by typing `:`. 
 
-{{#include ../generated/command-keys.md}}
-
-### Available commands
-
-For example, type `:open reads.bam` and press `Enter`. The shorter form `:e reads.bam`
-opens the same file. Aliases take the same arguments as the full command.
-
-Square brackets mark optional arguments. Replace placeholders such as `<path>` with
-your own values. An ellipsis (`…`) means you can supply more than one value.
+<!--
+{{#include ../generated/command-keys.md}}-->
 
 {{#include ../generated/commands.md}}
 
-See [saving sessions](./session.md#starting-and-saving-sessions) for how session names
-and paths work.
+See [saving sessions](./session.md#starting-and-saving-sessions) for how session names and paths work.
 
 ## Search mode
 
-Press `/` in normal or insert mode, enter a query, and press `Enter`.
+Enter search mode from normal mode by typing `/`. All coordinates are 1-based and closed range. 
+<!--
+{{#include ../generated/search-keys.md}}-->
 
-{{#include ../generated/search-keys.md}}
-
-Positions start at 1, and a range includes both endpoints. Commas in numbers
-are optional.
 
 {{#include ../generated/search.md}}
 
@@ -51,8 +32,7 @@ See [search data and transcript selection](../usage.md#search-mode) for HGVS req
 
 ## Contig list mode
 
-Run `:ls` to browse contigs. The list starts on the current contig. When you
-leave the list, you return to the mode you were in before running the command.
+Enter contig list mode from the `:ls` command.
 
 {{#include ../generated/contigs.md}}
 

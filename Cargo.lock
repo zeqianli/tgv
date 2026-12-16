@@ -2991,6 +2991,7 @@ dependencies = [
  "gpui_platform_macos",
  "gpui_platform_web",
  "gpui_platform_windows",
+ "gpui_renderer_wgpu",
 ]
 
 [[package]]
@@ -3219,6 +3220,7 @@ dependencies = [
  "find-msvc-tools",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "log",
  "parking_lot",
@@ -3237,6 +3239,7 @@ dependencies = [
  "etagere",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "js-sys",
  "log",
@@ -9457,6 +9460,7 @@ dependencies = [
  "libc",
  "log",
  "rstest",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -11300,8 +11304,13 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "gv-core",
+ "gv-mcp",
+ "gv-session",
  "gv-viewer",
+ "serde",
+ "serde_json",
  "tgv",
+ "tokio",
 ]
 
 [[package]]

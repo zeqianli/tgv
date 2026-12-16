@@ -36,6 +36,8 @@ harness = false
 [dev-dependencies]
 # The bench drives the window headlessly through gpui's test platform.
 gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
 rstest = "0.25.0"
 
 [package.metadata.dist]

@@ -1,4 +1,7 @@
-use crate::message::FocusTarget;
+use crate::{
+    macros::{layout_areas, panel_spec},
+    message::FocusTarget,
+};
 use gv_core::{prelude::*, reference::Reference};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -91,20 +94,65 @@ impl TrackOrder {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AreaType {
-    Cytoband,
-    Coordinate,
-    Coverage(TrackId),
-    Alignment(TrackId),
-    Divider(FocusTarget),
-    Sequence,
-    GeneTrack,
-    Console,
-    Error,
-    Variant(TrackId),
-    Bed(TrackId),
-    Fill,
+pub struct PanelSpec {
+    pub title: &'static str,
+    pub gui_description: Option<&'static str>,
+    pub tui_description: Option<&'static str>,
+}
+
+impl PanelSpec {
+    pub const SIDEBAR: Self = panel_spec! {
+        title: "Sidebar",
+        gui_description: "Toggle the sidebar.",
+    };
+}
+
+layout_areas! {
+    Cytoband {
+        title: "Cytoband",
+        //description: "",
+    }
+    Coordinate {
+        title: "Coordinates",
+        gui_description: "All coordinates in tgv are 1-based, fully-closed",
+    }
+    Coverage(TrackId) {
+        title: "Coverage",
+        gui_description: "Coverage are calculated from the alignment track.",
+    }
+    Alignment(TrackId) {
+        title: "Alignment track",
+        gui_description: "Right-click for the alignment track display options. See documentation on supported formats.",
+    }
+    Divider(FocusTarget) {
+        panel: None,
+    }
+    Sequence {
+        title: "Reference sequence",
+         gui_description: "Reference sequence are from the UCSC genome browser or provided by the user.",
+    }
+    GeneTrack {
+        title: "Reference genome features",
+        gui_description: "Reference genome tracks are from UCSC genome browser.",
+    }
+    Console {
+        title: "Command line",
+        gui_description: "See command mode and search mode documentation for details.",
+    }
+    Error {
+        title: "Message line",
+       // description: "Hovering describes the read, base, gene, variant, or feature under the pointer in the message line.",
+    }
+    Variant(TrackId) {
+        title: "Variant track",
+        gui_description: "See documentation for supported file formats.",
+    }
+    Bed(TrackId) {
+        title: "BED track",
+    }
+    Fill {
+        panel: None,
+    }
 }
 
 impl AreaType {
