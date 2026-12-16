@@ -16,7 +16,7 @@ mod variants;
 
 pub use alignment::render_alignment;
 pub use bed::render_bed;
-pub use console::{render_console, render_mode_line};
+pub use console::{render_command_suggestions, render_console, render_mode_line};
 pub use contig_list::render_contig_list;
 pub use coordinate::render_coordinates;
 pub use coverage::render_coverage;
@@ -418,6 +418,21 @@ pub fn render_main(
     }
     if let Some(gap) = drop_gap {
         render_drop_gap(layout, gap, palette, window, cx)?;
+    }
+
+    if matches!(frame.keyboard_state.mode, InputMode::Command(_))
+        && let Some((_, console_area)) = layout
+            .areas
+            .iter()
+            .find(|(area_type, _)| *area_type == AreaType::Console)
+    {
+        render_command_suggestions(
+            console_area,
+            &frame.keyboard_state.suggestions,
+            palette,
+            window,
+            cx,
+        )?;
     }
 
     if let Some(menu) = context_menu {

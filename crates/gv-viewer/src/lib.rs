@@ -14,6 +14,7 @@ pub mod prepare;
 pub mod search;
 pub mod session;
 pub mod settings;
+pub mod suggestions;
 pub mod viewer;
 pub mod viewport;
 

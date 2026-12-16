@@ -93,6 +93,10 @@ impl CommandSpec {
         })
     }
 
+    pub fn requires_argument(&self) -> bool {
+        matches!(self.handler, Handler::Paths(_) | Handler::Reference(_))
+    }
+
     pub fn syntax(&self) -> String {
         let arguments = match self.handler {
             Handler::Simple(_) => "",

@@ -2,6 +2,7 @@ use crate::{
     bindings::{Command, Contig, Search},
     keys::{Key, KeyCode, Mode, PendingKeys},
     message::{Action, InputAction, Movement, NavigationAction},
+    suggestions::CommandSuggestions,
     viewer::Scene,
 };
 use gv_core::prelude::*;
@@ -26,6 +27,7 @@ pub struct KeyboardState {
     pub pending: PendingKeys,
     pub command: String,
     pub command_cursor: usize,
+    pub suggestions: CommandSuggestions,
 
     pub contig_list_cursor: usize,
 }
@@ -37,6 +39,7 @@ impl Default for KeyboardState {
             pending: PendingKeys::default(),
             command: "".to_string(),
             command_cursor: 0,
+            suggestions: CommandSuggestions::default(),
 
             contig_list_cursor: 0,
         }
@@ -68,11 +71,33 @@ impl KeyboardState {
         };
     }
 
+    pub fn set_mode(&mut self, mode: InputMode) {
+        self.mode = mode;
+        self.sync_suggestions();
+    }
+
+    pub fn prefill_command(&mut self, command: String) {
+        self.clear();
+        self.mode = InputMode::Command(self.shown_mode());
+        self.command_cursor = command.len();
+        self.command = command;
+        self.sync_suggestions();
+    }
+
+    fn sync_suggestions(&mut self) {
+        if matches!(self.mode, InputMode::Command(_)) {
+            self.suggestions = CommandSuggestions::for_input(&self.command);
+        } else {
+            self.suggestions.clear();
+        }
+    }
+
     pub fn clear(&mut self) {
         self.pending.clear();
         self.command.clear();
 
         self.command_cursor = 0;
+        self.suggestions.clear();
         self.contig_list_cursor = 0;
     }
 }
@@ -84,6 +109,7 @@ impl KeyboardState {
                 let text: String = text.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
                 self.command.insert_str(self.command_cursor, &text);
                 self.command_cursor += text.len();
+                self.sync_suggestions();
                 vec![Action::Input(InputAction::CommandChanged)]
             }
             InputMode::ContigList(_) | InputMode::Editing(_) => Vec::new(),
@@ -141,11 +167,39 @@ impl KeyboardState {
         actions
     }
 
+    fn accept_suggestion(&mut self) -> Vec<Action> {
+        if let Some(text) = self.suggestions.completion_text() {
+            self.command = text;
+            self.command_cursor = self.command.len();
+            self.sync_suggestions();
+        }
+        vec![InputAction::CommandChanged.into()]
+    }
+
+    fn submit_command(&mut self) -> Vec<Action> {
+        if let Some(selected) = self.suggestions.selected_item() {
+            let spec = selected.command.spec();
+            if !spec.matches(self.command.trim()) || spec.requires_argument() {
+                return self.accept_suggestion();
+            }
+        }
+        self.submit_line(crate::command::parse)
+    }
+
+    fn cancel_command(&mut self) -> Vec<Action> {
+        if !self.suggestions.is_empty() {
+            self.suggestions.clear();
+            return vec![InputAction::CommandChanged.into()];
+        }
+        self.leave_line()
+    }
+
     fn move_left(&mut self, backspace: bool) -> Vec<Action> {
         if let Some(c) = self.command[..self.command_cursor].chars().next_back() {
             self.command_cursor -= c.len_utf8();
             if backspace {
                 self.command.remove(self.command_cursor);
+                self.sync_suggestions();
             }
         }
         vec![InputAction::CommandChanged.into()]
@@ -164,6 +218,7 @@ impl KeyboardState {
         };
         self.command.insert(self.command_cursor, c);
         self.command_cursor += c.len_utf8();
+        self.sync_suggestions();
         Ok(vec![InputAction::CommandChanged.into()])
     }
 
@@ -174,13 +229,24 @@ impl KeyboardState {
     ) -> Result<Vec<Action>, crate::Error> {
         Ok(match self.mode {
             InputMode::Editing(mode) => self.pending.push(key_event, mode),
-            InputMode::Command(_) => match Command::lookup(&[key_event.code.into()]) {
-                Some(Command::Submit) => Ok(self.submit_line(crate::command::parse)),
-                Some(Command::Cancel) => Ok(self.leave_line()),
-                Some(Command::Backspace) => Ok(self.move_left(true)),
-                Some(Command::Left) => Ok(self.move_left(false)),
-                Some(Command::Right) => Ok(self.move_right()),
-                None => self.type_character(key_event),
+            InputMode::Command(_) => match (key_event.code, key_event.modifiers.control) {
+                (KeyCode::Down, false) | (KeyCode::Char('n'), true) => {
+                    self.suggestions.select_next();
+                    Ok(vec![InputAction::CommandChanged.into()])
+                }
+                (KeyCode::Up, false) | (KeyCode::Char('p'), true) => {
+                    self.suggestions.select_previous();
+                    Ok(vec![InputAction::CommandChanged.into()])
+                }
+                (KeyCode::Tab, false) => Ok(self.accept_suggestion()),
+                _ => match Command::lookup(&[key_event.code.into()]) {
+                    Some(Command::Submit) => Ok(self.submit_command()),
+                    Some(Command::Cancel) => Ok(self.cancel_command()),
+                    Some(Command::Backspace) => Ok(self.move_left(true)),
+                    Some(Command::Left) => Ok(self.move_left(false)),
+                    Some(Command::Right) => Ok(self.move_right()),
+                    None => self.type_character(key_event),
+                },
             },
             InputMode::Search(_) => match Search::lookup(&[key_event.code.into()]) {
                 Some(Search::Submit) => Ok(self.submit_line(crate::search::parse)),
@@ -218,12 +284,14 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn keyboard(mode: InputMode, command: &str, command_cursor: usize) -> KeyboardState {
-        KeyboardState {
+        let mut keyboard = KeyboardState {
             mode,
             command: command.to_string(),
             command_cursor,
             ..KeyboardState::default()
-        }
+        };
+        keyboard.sync_suggestions();
+        keyboard
     }
 
     pub(crate) fn press(
@@ -377,7 +445,7 @@ mod tests {
     #[test]
     fn an_invalid_command_line_key_clears_and_reports() {
         let mut keyboard = keyboard(InputMode::Command(Mode::Normal), "ab", 2);
-        let actions = press(&mut keyboard, &state(0), &[KeyCode::Tab]);
+        let actions = press(&mut keyboard, &state(0), &[KeyCode::PageDown]);
         assert_eq!(actions.len(), 2);
         assert_eq!(actions[0], clear_all());
         assert!(matches!(actions[1], Action::Message(_)));
@@ -524,5 +592,126 @@ mod tests {
     fn contig_list_without_contigs(#[case] code: KeyCode, #[case] expected: Vec<Action>) {
         let mut keyboard = keyboard(InputMode::ContigList(Mode::Normal), "", 0);
         assert_eq!(press(&mut keyboard, &state(0), &[code]), expected);
+    }
+
+    #[rstest]
+    #[case::down(Key::from(KeyCode::Down), 1)]
+    #[case::ctrl_n(Key::new(KeyCode::Char('n'), crate::keys::KeyModifiers::CONTROL), 1)]
+    #[case::up_wraps(Key::from(KeyCode::Up), crate::command::Command::ALL.len() - 1)]
+    #[case::ctrl_p_wraps(
+        Key::new(KeyCode::Char('p'), crate::keys::KeyModifiers::CONTROL),
+        crate::command::Command::ALL.len() - 1
+    )]
+    fn command_suggestion_navigation(#[case] key: Key, #[case] expected_selected: usize) {
+        let mut keyboard = keyboard(InputMode::Command(Mode::Normal), "", 0);
+        let actions = keyboard.handle_key_event(key, &state(0)).unwrap();
+        assert_eq!(actions, vec![changed()]);
+        assert_eq!(keyboard.suggestions.selected, expected_selected);
+        assert_eq!(keyboard.command, "");
+    }
+
+    #[rstest]
+    #[case::tab_completes_selected("", vec![KeyCode::Down, KeyCode::Tab], "q!", false)]
+    #[case::tab_appends_space_for_required_arg("op", vec![KeyCode::Tab], "open ", true)]
+    #[case::enter_populates_on_empty("", vec![KeyCode::Enter], "q", false)]
+    #[case::enter_populates_partial("p", vec![KeyCode::Enter], "paired", false)]
+    #[case::enter_populates_different_selected("w", vec![KeyCode::Down, KeyCode::Enter], "wq", false)]
+    #[case::enter_populates_required_arg("change-reference", vec![KeyCode::Enter], "change-reference ", true)]
+    fn suggestion_completion_populates_without_submitting(
+        #[case] initial: &str,
+        #[case] codes: Vec<KeyCode>,
+        #[case] expected_command: &str,
+        #[case] expected_empty_suggestions: bool,
+    ) {
+        let mut keyboard = keyboard(InputMode::Command(Mode::Normal), initial, initial.len());
+        assert_eq!(press(&mut keyboard, &state(0), &codes), vec![changed()]);
+        assert_eq!(keyboard.mode, InputMode::Command(Mode::Normal));
+        assert_eq!(keyboard.command, expected_command);
+        assert_eq!(keyboard.command_cursor, expected_command.len());
+        assert_eq!(keyboard.suggestions.is_empty(), expected_empty_suggestions);
+    }
+
+    #[test]
+    fn enter_submits_after_populating_a_suggestion() {
+        let mut keyboard = keyboard(InputMode::Command(Mode::Normal), "w", 1);
+        assert_eq!(
+            press(&mut keyboard, &state(0), &[KeyCode::Down, KeyCode::Enter]),
+            vec![changed()]
+        );
+        assert_eq!(keyboard.command, "wq");
+        assert_eq!(
+            press(&mut keyboard, &state(0), &[KeyCode::Enter]),
+            vec![
+                clear_all(),
+                switch(InputMode::Editing(Mode::Normal)),
+                Action::Session(SessionAction::WriteAndQuit(None)),
+            ]
+        );
+    }
+
+    #[test]
+    fn esc_hides_suggestions_before_leaving_command_mode() {
+        let mut keyboard = keyboard(InputMode::Command(Mode::Normal), "w", 1);
+        assert!(!keyboard.suggestions.is_empty());
+
+        assert_eq!(
+            press(&mut keyboard, &state(0), &[KeyCode::Esc]),
+            vec![changed()]
+        );
+        assert_eq!(keyboard.mode, InputMode::Command(Mode::Normal));
+        assert_eq!(keyboard.command, "w");
+        assert_eq!(keyboard.command_cursor, 1);
+        assert!(keyboard.suggestions.is_empty());
+
+        assert_eq!(
+            press(&mut keyboard, &state(0), &[KeyCode::Esc]),
+            vec![clear_all(), switch(InputMode::Editing(Mode::Normal))]
+        );
+    }
+
+    #[test]
+    fn typing_after_esc_reopens_matching_suggestions() {
+        let mut keyboard = keyboard(InputMode::Command(Mode::Normal), "w", 1);
+        assert_eq!(
+            press(&mut keyboard, &state(0), &[KeyCode::Esc]),
+            vec![changed()]
+        );
+        assert!(keyboard.suggestions.is_empty());
+
+        assert_eq!(
+            press(&mut keyboard, &state(0), &[KeyCode::Char('q')]),
+            vec![changed()]
+        );
+        assert_eq!(keyboard.command, "wq");
+        assert_eq!(
+            keyboard.suggestions.selected_item().map(|item| item.command),
+            Some(crate::command::Command::WriteAndQuit)
+        );
+    }
+
+    #[test]
+    fn mode_transitions_and_prefill_sync_suggestions() {
+        let mut keyboard = KeyboardState::default();
+        assert!(keyboard.suggestions.is_empty());
+
+        keyboard.set_mode(InputMode::Command(Mode::Normal));
+        assert_eq!(
+            keyboard.suggestions.items.len(),
+            crate::command::Command::ALL.len()
+        );
+
+        keyboard.set_mode(InputMode::Search(Mode::Normal));
+        assert!(keyboard.suggestions.is_empty());
+
+        keyboard.prefill_command("change-reference ".to_string());
+        assert_eq!(keyboard.mode, InputMode::Command(Mode::Normal));
+        assert_eq!(keyboard.command, "change-reference ");
+        assert!(keyboard.suggestions.is_empty());
+
+        keyboard.prefill_command("w".to_string());
+        assert_eq!(
+            keyboard.suggestions.selected_item().map(|item| item.command),
+            Some(crate::command::Command::Write)
+        );
     }
 }

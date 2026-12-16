@@ -1,6 +1,12 @@
 use super::prelude::*;
 use crate::rendering::{TrackFocus, colors::CURSOR_COLOR};
-use gv_viewer::keyboard::{InputMode, KeyboardState};
+use gv_viewer::{
+    keyboard::{InputMode, KeyboardState},
+    suggestions::CommandSuggestions,
+};
+
+const SUGGESTION_ROW_HEIGHT: f32 = 22.0;
+const SUGGESTION_PADDING_Y: f32 = 4.0;
 
 /// Render the command line for command (`:`) and search (`/`) mode.
 pub fn render_console(
@@ -37,6 +43,97 @@ pub fn render_console(
         .color(TEXT)
         .paint(x, y, LINE_HEIGHT, window, cx)?;
     Ok(())
+}
+
+pub fn render_command_suggestions(
+    console_area: &Rect,
+    suggestions: &CommandSuggestions,
+    palette: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), crate::Error> {
+    let available_height = (console_area.y - 2.0 * SUGGESTION_PADDING_Y).max(0.0);
+    let max_rows = (available_height / SUGGESTION_ROW_HEIGHT).floor() as usize;
+    let Some(suggestion_window) = suggestions.visible_window(max_rows) else {
+        return Ok(());
+    };
+    let height = suggestion_window.rows.len() as f32 * SUGGESTION_ROW_HEIGHT
+        + 2.0 * SUGGESTION_PADDING_Y;
+    let panel = Rect::new(
+        console_area.x,
+        console_area.y - height,
+        console_area.width,
+        height,
+    );
+    if panel.is_empty() {
+        return Ok(());
+    }
+
+    let mask = gpui::ContentMask {
+        bounds: super::bounds(panel),
+    };
+    window.with_content_mask(Some(mask), |window| -> Result<(), crate::Error> {
+        fill_rect(panel, to_hsla(palette.SUGGESTION_BACKGROUND), window);
+        fill_rect(
+            Rect::new(panel.x, panel.y, panel.width, 1.0),
+            to_hsla(crate::rendering::colors::SEPARATOR),
+            window,
+        );
+        fill_rect(
+            Rect::new(panel.x, panel.bottom() - 1.0, panel.width, 1.0),
+            to_hsla(crate::rendering::colors::SEPARATOR),
+            window,
+        );
+
+        let x = panel.x + 4.0;
+        let label_x = x + 2.0 * CHAR_WIDTH;
+        let desc_x = label_x + (suggestion_window.label_width + 3) as f32 * CHAR_WIDTH;
+
+        for (row_index, item) in suggestion_window.rows.iter().enumerate() {
+            let row_y = panel.y + SUGGESTION_PADDING_Y + row_index as f32 * SUGGESTION_ROW_HEIGHT;
+            let selected = row_index == suggestion_window.selected;
+            if selected {
+                fill_rect(
+                    Rect::new(panel.x, row_y, panel.width, SUGGESTION_ROW_HEIGHT),
+                    to_hsla(palette.SUGGESTION_SELECTED_BACKGROUND),
+                    window,
+                );
+            }
+
+            let text_y = row_y + (SUGGESTION_ROW_HEIGHT - LINE_HEIGHT) / 2.0;
+            let (label_color, desc_color) = if selected {
+                (
+                    palette.SUGGESTION_SELECTED_FOREGROUND,
+                    palette.SUGGESTION_SELECTED_FOREGROUND,
+                )
+            } else {
+                (
+                    palette.SUGGESTION_FOREGROUND,
+                    palette.SUGGESTION_DESCRIPTION_FOREGROUND,
+                )
+            };
+
+            if selected {
+                TextContext::default()
+                    .text("›")
+                    .color(label_color)
+                    .bold()
+                    .paint(x, text_y, LINE_HEIGHT, window, cx)?;
+            }
+
+            let mut label = TextContext::default().text(&item.label).color(label_color);
+            if selected {
+                label = label.bold();
+            }
+            label.paint(label_x, text_y, LINE_HEIGHT, window, cx)?;
+
+            TextContext::default()
+                .text(item.description)
+                .color(desc_color)
+                .paint(desc_x, text_y, LINE_HEIGHT, window, cx)?;
+        }
+        Ok(())
+    })
 }
 
 /// Shows the mode and the focused track in insert mode, as vim does:

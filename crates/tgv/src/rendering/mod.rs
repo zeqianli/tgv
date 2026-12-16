@@ -20,7 +20,7 @@ mod variants;
 pub use alignment::{render_alignment, render_paired_alignment};
 pub use bed::render_bed;
 pub use colors::{DARK_THEME, Palette};
-pub use console::{render_console, render_mode_line};
+pub use console::{render_command_suggestions, render_console, render_mode_line};
 pub use contig_list::render_contig_list;
 pub use coordinate::render_coordinates;
 pub use coverage::render_coverage;
@@ -290,6 +290,15 @@ pub fn render_main(
             .fg(to_color(pallete.DROP_TARGET))
             .add_modifier(Modifier::BOLD);
         buf.set_string(area.x, area.y, "━".repeat(area.width as usize), style);
+    }
+
+    if matches!(keyboard_state.mode, InputMode::Command(_))
+        && let Some((_, console_area)) = layout
+            .areas
+            .iter()
+            .find(|(area_type, _)| *area_type == AreaType::Console)
+    {
+        render_command_suggestions(console_area, buf, &keyboard_state.suggestions, pallete);
     }
 
     // Track redraws may have overwritten part of the menu, so it is drawn on every frame.

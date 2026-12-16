@@ -609,10 +609,7 @@ impl<Z: Scale> Viewer<Z> {
                     }
                 }
                 Action::Input(InputAction::PrefillCommand(command)) => {
-                    self.keyboard_state.clear();
-                    self.keyboard_state.mode = InputMode::Command(self.keyboard_state.shown_mode());
-                    self.keyboard_state.command_cursor = command.len();
-                    self.keyboard_state.command = command;
+                    self.keyboard_state.prefill_command(command);
                     render_events.push(RenderEvent::All);
                 }
                 Action::Navigate(NavigationAction::Hgvs {
@@ -919,14 +916,18 @@ impl<Z: Scale> Viewer<Z> {
                     render_events.push(RenderEvent::All)
                 }
                 Action::Input(InputAction::CommandChanged) => {
-                    render_events.push(RenderEvent::Area(AreaType::Console));
+                    if matches!(self.keyboard_state.mode, InputMode::Command(_)) {
+                        render_events.push(RenderEvent::All);
+                    } else {
+                        render_events.push(RenderEvent::Area(AreaType::Console));
+                    }
                 }
                 Action::Input(InputAction::SwitchInputMode(mode)) => {
                     let previous_mode = self.keyboard_state.mode;
                     if matches!(mode, InputMode::ContigList(_)) {
                         self.keyboard_state.contig_list_cursor = self.viewport.focus.contig_index;
                     }
-                    self.keyboard_state.mode = mode;
+                    self.keyboard_state.set_mode(mode);
                     log::debug!(
                         "Switching input mode: from={:?} to={:?}",
                         previous_mode,
@@ -983,7 +984,7 @@ impl<Z: Scale> Viewer<Z> {
                         self.apply_movement(Movement::Right(self.viewport.zoom.column_bases()))
                             .await?;
                     }
-                    self.keyboard_state.mode = InputMode::Editing(Mode::Insert(id));
+                    self.keyboard_state.set_mode(InputMode::Editing(Mode::Insert(id)));
                     if self.warn_shift_backspace {
                         self.warn_shift_backspace = false;
                         messages.push(
