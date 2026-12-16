@@ -1,6 +1,9 @@
 mod cli;
 mod formats;
 mod gui;
+mod mcp;
+mod tour;
+mod tui;
 
 use clap::Parser;
 use gv_viewer::{
@@ -178,10 +181,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         .join(directory);
     if capture {
         gui::capture(&root.join("gui"))?;
+        tui::capture(&root.join("tui"))?;
+        mcp::capture_sql_example(&root.join("mcp"))?;
     }
     let cli_docs = cli::render()?;
     let tables = [
         ("gui/overview.html", gui::render(&root.join("gui"))?),
+        ("tui/overview.html", tui::render(&root.join("tui"))?),
+        ("mcp/tools.md", mcp::render_tools()?),
+        ("mcp/sql-example.md", mcp::render_sql_example(&root.join("mcp"))?),
         ("commands.md", command_table()?),
         ("normal.md", key_table(Normal::ALL, NormalAndInsert::ALL)?),
         ("insert.md", key_table(Insert::ALL, NormalAndInsert::ALL)?),
@@ -207,7 +215,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         if check {
             stale.push(relative);
         } else {
-            fs::create_dir_all(&root)?;
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
             fs::write(path, table)?;
             println!("Updated {relative}");
         }

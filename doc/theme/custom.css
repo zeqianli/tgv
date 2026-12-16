@@ -25,7 +25,7 @@
     width: 62%;
 }
 
-.gui-tour {
+.viewer-tour {
     container-type: inline-size;
     position: relative;
     display: grid;
@@ -34,7 +34,7 @@
     margin: 2rem 0;
 }
 
-.gui-tour img {
+.viewer-tour img {
     height: auto;
     grid-column: 1 / -1;
     width: 100%;
@@ -42,7 +42,7 @@
     border-radius: .5rem;
 }
 
-.gui-tour button {
+.viewer-tour button {
     display: flex;
     align-items: center;
     gap: .65rem;
@@ -58,12 +58,12 @@
     cursor: pointer;
 }
 
-.gui-tour strong {
+.viewer-tour strong {
     font-weight: 500;
     overflow-wrap: anywhere;
 }
 
-.gui-tour b {
+.viewer-tour b {
     display: inline-grid;
     place-items: center;
     flex: none;
@@ -76,49 +76,49 @@
     box-shadow: 0 0 0 1px white;
 }
 
-.gui-region {
+.viewer-region {
     position: absolute;
     display: grid;
     place-items: center;
     transition: background .12s, box-shadow .12s;
 }
 
-.gui-region b {
+.viewer-region b {
     position: absolute;
     font-size: clamp(9px, 1.6cqw, 13px);
 }
 
-.gui-tour button:nth-of-type(3n) .gui-region b {
+.viewer-tour button:nth-of-type(3n) .viewer-region b {
     left: 8%;
 }
 
-.gui-tour button:nth-of-type(3n + 2) .gui-region b {
+.viewer-tour button:nth-of-type(3n + 2) .viewer-region b {
     right: 26%;
 }
 
-.gui-tour button:nth-of-type(3n + 4) .gui-region b {
+.viewer-tour button:nth-of-type(3n + 4) .viewer-region b {
     right: 57%;
 }
 
-.gui-tour button:nth-last-of-type(2) .gui-region b {
+.viewer-tour button:nth-last-of-type(2) .viewer-region b {
     right: 6%;
 }
 
-.gui-tour button:is(:hover, :focus-visible) {
+.viewer-tour button:is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--links) 13%, transparent);
 }
 
-.gui-tour button:is(:hover, :focus-visible) .gui-region {
+.viewer-tour button:is(:hover, :focus-visible) .viewer-region {
     background: #23cbe633;
     box-shadow: inset 0 0 0 2px #14b8d4;
 }
 
-.gui-tour button:is(:hover, :focus-visible) b {
+.viewer-tour button:is(:hover, :focus-visible) b {
     background: #b84310;
     z-index: 1;
 }
 
-.gui-tip {
+.viewer-tip {
     display: none;
     position: absolute;
     z-index: 2;
@@ -135,19 +135,19 @@
     overflow-wrap: anywhere;
 }
 
-.gui-tip-right {
+.viewer-tip-right {
     transform: translate(1rem, -50%);
 }
 
-.gui-tip-below {
+.viewer-tip-below {
     transform: translate(-50%, 1rem);
 }
 
-.gui-tip-above {
+.viewer-tip-above {
     transform: translate(-50%, calc(-100% - 1rem));
 }
 
-.gui-tour button:hover + .gui-tip,
-.gui-tour:not(:has(button:hover)) button:focus-visible + .gui-tip {
+.viewer-tour button:hover + .viewer-tip,
+.viewer-tour:not(:has(button:hover)) button:focus-visible + .viewer-tip {
     display: block;
 }

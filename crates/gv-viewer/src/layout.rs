@@ -96,13 +96,14 @@ impl TrackOrder {
 
 pub struct PanelSpec {
     pub title: &'static str,
-    pub description: Option<&'static str>,
+    pub gui_description: Option<&'static str>,
+    pub tui_description: Option<&'static str>,
 }
 
 impl PanelSpec {
     pub const SIDEBAR: Self = panel_spec! {
         title: "Sidebar",
-        description: "Toggle the sidebar.",
+        gui_description: "Toggle the sidebar.",
     };
 }
 
@@ -113,30 +114,30 @@ layout_areas! {
     }
     Coordinate {
         title: "Coordinates",
-        description: "All coordinates in tgv are 1-based, fully-closed",
+        gui_description: "All coordinates in tgv are 1-based, fully-closed",
     }
     Coverage(TrackId) {
         title: "Coverage",
-        description: "Coverage are calculated from the alignment track.",
+        gui_description: "Coverage are calculated from the alignment track.",
     }
     Alignment(TrackId) {
         title: "Alignment track",
-        description: "Right-click for the alignment track display options. See documentation on supported formats.",
+        gui_description: "Right-click for the alignment track display options. See documentation on supported formats.",
     }
     Divider(FocusTarget) {
         panel: None,
     }
     Sequence {
         title: "Reference sequence",
-         description: "Reference sequence are from the UCSC genome browser or provided by the user.",
+         gui_description: "Reference sequence are from the UCSC genome browser or provided by the user.",
     }
     GeneTrack {
         title: "Reference genome features",
-        description: "Reference genome tracks are from UCSC genome browser.",
+        gui_description: "Reference genome tracks are from UCSC genome browser.",
     }
     Console {
         title: "Command line",
-        description: "See command mode and search mode documentation for details.",
+        gui_description: "See command mode and search mode documentation for details.",
     }
     Error {
         title: "Message line",
@@ -144,7 +145,7 @@ layout_areas! {
     }
     Variant(TrackId) {
         title: "Variant track",
-        description: "See documentation for supported file formats.",
+        gui_description: "See documentation for supported file formats.",
     }
     Bed(TrackId) {
         title: "BED track",

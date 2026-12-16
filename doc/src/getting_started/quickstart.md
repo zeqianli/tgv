@@ -38,6 +38,8 @@ See [usage](../usage.md) on more nabvigation key bindings.
 
 ## 2. Run tgv in the terminal
 
+{{#include ../generated/tui/overview.html}}
+
 ```
 # Open the hg38 human reference genome
 tgv
@@ -51,7 +53,9 @@ The same key inding applies.
 
 ## 3. Connect tgv to agents
 
-TODO
+{{#include ../generated/mcp/tools.md}}
+
+{{#include ../generated/mcp/sql-example.md}}
 
 
 ### 4. Supported formats

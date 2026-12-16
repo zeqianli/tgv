@@ -88,13 +88,29 @@ macro_rules! panel_spec {
     (title: $title:literal $(,)?) => {
         PanelSpec {
             title: $title,
-            description: None,
+            gui_description: None,
+            tui_description: None,
         }
     };
-    (title: $title:literal, description: $description:literal $(,)?) => {
+    (title: $title:literal, gui_description: $gui:literal $(,)?) => {
         PanelSpec {
             title: $title,
-            description: Some($description),
+            gui_description: Some($gui),
+            tui_description: None,
+        }
+    };
+    (title: $title:literal, tui_description: $tui:literal $(,)?) => {
+        PanelSpec {
+            title: $title,
+            gui_description: None,
+            tui_description: Some($tui),
+        }
+    };
+    (title: $title:literal, gui_description: $gui:literal, tui_description: $tui:literal $(,)?) => {
+        PanelSpec {
+            title: $title,
+            gui_description: Some($gui),
+            tui_description: Some($tui),
         }
     };
 }

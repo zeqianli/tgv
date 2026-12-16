@@ -210,6 +210,12 @@ impl McpHandler {
 )]
 impl ServerHandler for McpHandler {}
 
+pub fn tools() -> Vec<rmcp::model::Tool> {
+    let mut tools = McpHandler::tool_router().list_all();
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    tools
+}
+
 /// Serves MCP over standard input and output, through a running viewer or a headless session.
 ///
 /// `settings` provides the reference, backend, cache, and host defaults; datasets are loaded
