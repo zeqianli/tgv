@@ -113,38 +113,38 @@ layout_areas! {
     }
     Coordinate {
         title: "Coordinates",
-        // description: "Zoom in by 2X. Zoom out by 2X.",
+        description: "All coordinates in tgv are 1-based, fully-closed",
     }
     Coverage(TrackId) {
         title: "Coverage",
-        // description: "Hover over a track for details on the message line.",
+        description: "Coverage are calculated from the alignment track.",
     }
     Alignment(TrackId) {
         title: "Alignment track",
-        // description: "Right-click an alignment track for a menu.",
+        description: "Right-click for the alignment track display options. See documentation on supported formats.",
     }
     Divider(FocusTarget) {
         panel: None,
     }
     Sequence {
         title: "Reference sequence",
-        // description: "Click the sequence or the genes to focus the reference.",
+         description: "Reference sequence are from the UCSC genome browser or provided by the user.",
     }
     GeneTrack {
         title: "Reference genome features",
-        //description: "Right click · Open the track's menu. On a gene, BED, or variant track, it expands or collapses overlapping features.",
+        description: "Reference genome tracks are from UCSC genome browser.",
     }
     Console {
         title: "Command line",
-        // description: "Enter command mode. Enter search mode.",
+        description: "See command mode and search mode documentation for details.",
     }
     Error {
         title: "Message line",
-        // description: "Hovering describes the read, base, gene, variant, or feature under the pointer in the message line.",
+       // description: "Hovering describes the read, base, gene, variant, or feature under the pointer in the message line.",
     }
     Variant(TrackId) {
         title: "Variant track",
-        //description: "A click on a read, variant, or BED feature shows its details.",
+        description: "See documentation for supported file formats.",
     }
     Bed(TrackId) {
         title: "BED track",
