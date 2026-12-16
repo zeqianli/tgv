@@ -98,14 +98,29 @@ pub fn render(root: &Path) -> Result<String, Box<dyn Error>> {
         let top = y / width * 100.;
         let span = w / width * 100.;
         let depth = h / width * 100.;
-        write!(
+        let description = description.filter(|text| !text.trim().is_empty());
+        html.push_str(r#"<button type="button""#);
+        if description.is_some() {
+            write!(html, r#" aria-describedby="gui-tip-{n}""#)?;
+        }
+        writeln!(
             html,
-            r#"<button type="button"><span class="gui-region" aria-hidden="true" style="left:{left:.4}%;top:{top:.4}cqw;width:{span:.4}%;height:{depth:.4}cqw"><b>{n}</b></span><b>{n}</b><span><strong>{title}</strong>"#
+            r#"><span class="gui-region" aria-hidden="true" style="left:{left:.4}%;top:{top:.4}cqw;width:{span:.4}%;height:{depth:.4}cqw"><b>{n}</b></span><b>{n}</b><strong>{title}</strong></button>"#
         )?;
         if let Some(text) = description {
-            write!(html, " {}", escape(text))?;
+            let (side, tip_x, tip_y) = if x + w <= width / 2. {
+                ("right", left + span, top + depth / 2.)
+            } else if y + h / 2. < height / 2. {
+                ("below", left + span / 2., top + depth)
+            } else {
+                ("above", left + span / 2., top)
+            };
+            writeln!(
+                html,
+                r#"<span role="tooltip" id="gui-tip-{n}" class="gui-tip gui-tip-{side}" style="left:{tip_x:.4}%;top:{tip_y:.4}cqw">{}</span>"#,
+                escape(text)
+            )?;
         }
-        html.push_str("</span></button>\n");
     }
     html.push_str("</div>\n");
     Ok(html)

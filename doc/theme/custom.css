@@ -29,8 +29,8 @@
     container-type: inline-size;
     position: relative;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
-    gap: .4rem 1rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .2rem .8rem;
     margin: 2rem 0;
 }
 
@@ -44,9 +44,9 @@
 
 .gui-tour button {
     display: flex;
-    align-items: baseline;
-    gap: .8rem;
-    padding: .6rem;
+    align-items: center;
+    gap: .65rem;
+    padding: .4rem;
     border: 0;
     border-radius: .5rem;
     background: transparent;
@@ -59,7 +59,8 @@
 }
 
 .gui-tour strong {
-    display: block;
+    font-weight: 500;
+    overflow-wrap: anywhere;
 }
 
 .gui-tour b {
@@ -115,4 +116,38 @@
 .gui-tour button:is(:hover, :focus-visible) b {
     background: #b84310;
     z-index: 1;
+}
+
+.gui-tip {
+    display: none;
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    width: max-content;
+    max-width: min(30rem, 70cqw);
+    padding: .7rem 1rem;
+    border-radius: .5rem;
+    background: #123441;
+    color: white;
+    box-shadow: 0 2px 10px #0005, 0 0 0 1px #fff6;
+    font-size: 1.4rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.gui-tip-right {
+    transform: translate(1rem, -50%);
+}
+
+.gui-tip-below {
+    transform: translate(-50%, 1rem);
+}
+
+.gui-tip-above {
+    transform: translate(-50%, calc(-100% - 1rem));
+}
+
+.gui-tour button:hover + .gui-tip,
+.gui-tour:not(:has(button:hover)) button:focus-visible + .gui-tip {
+    display: block;
 }

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use gpui::{AppContext, HeadlessAppContext, MouseMoveEvent, PlatformInput, point, px};
-use gv_viewer::layout::AreaKind;
+use gv_viewer::{keyboard::InputMode, keys::KeyCode, layout::AreaKind};
 use serde_json::json;
 use std::{
     fs,
@@ -13,7 +13,7 @@ use tgv_gui::{
     app::App,
     layout::{ALIGNMENT_ROW_HEIGHT, AreaType, PixelView},
     settings::{Settings, ViewerArgs},
-    worker::WorkerHandle,
+    worker::{WorkerHandle, WorkerMessage},
 };
 
 #[derive(Parser)]
@@ -33,7 +33,14 @@ fn main() -> Result<()> {
         gpui_platform::current_headless_renderer,
     );
     cx.allow_parking();
-    let (worker, events) = WorkerHandle::spawn(settings.clone(), None);
+    let (mut worker, events) = WorkerHandle::spawn(settings.clone(), None);
+    let search = "chr17:7572659";
+    worker.send(WorkerMessage::Keys(
+        format!("/{search}")
+            .chars()
+            .map(|c| KeyCode::Char(c).into())
+            .collect(),
+    ));
     let handle = cx.open_window(tgv_gui::default_window_size(), |window, cx| {
         let app = cx.new(|cx| App::new(settings, worker, events, cx));
         let focus = app.read(cx).focus_handle.clone();
@@ -70,6 +77,11 @@ fn main() -> Result<()> {
         .find_map(|(area, rect)| matches!(area, AreaType::Alignment(_)).then_some(rect))
         .context("missing alignment")?;
     let frame = cx.update(|cx| handle.read(cx)?.frame.clone().context("missing frame"))?;
+    ensure!(
+        matches!(frame.keyboard_state.mode, InputMode::Search(_))
+            && frame.keyboard_state.command == search,
+        "missing search input in capture"
+    );
     let view = PixelView {
         viewport: frame.viewport.clone(),
         offset: 0.,
