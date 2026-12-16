@@ -1,4 +1,4 @@
-use crate::input_macros::commands;
+use crate::macros::commands;
 use crate::message::{Action, InputAction, SessionAction, TrackAction};
 use gv_core::{message::AlignmentDisplayOption, reference::Reference, settings::expand_tilde};
 

@@ -24,3 +24,95 @@
 .format-tables td:nth-child(3) {
     width: 62%;
 }
+
+.gui-tour {
+    container-type: inline-size;
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+    gap: .4rem 1rem;
+    margin: 2rem 0;
+}
+
+.gui-tour img {
+    height: auto;
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-bottom: 1rem;
+    border-radius: .5rem;
+}
+
+.gui-tour button {
+    display: flex;
+    align-items: baseline;
+    gap: .8rem;
+    padding: .6rem;
+    border: 0;
+    border-radius: .5rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 1.4rem;
+    line-height: 1.45;
+    text-align: left;
+    cursor: pointer;
+}
+
+.gui-tour strong {
+    display: block;
+}
+
+.gui-tour b {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 1.65em;
+    height: 1.65em;
+    font-size: 1.2rem;
+    border-radius: 50%;
+    background: #155b72;
+    color: white;
+    box-shadow: 0 0 0 1px white;
+}
+
+.gui-region {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    transition: background .12s, box-shadow .12s;
+}
+
+.gui-region b {
+    position: absolute;
+    font-size: clamp(9px, 1.6cqw, 13px);
+}
+
+.gui-tour button:nth-of-type(3n) .gui-region b {
+    left: 8%;
+}
+
+.gui-tour button:nth-of-type(3n + 2) .gui-region b {
+    right: 26%;
+}
+
+.gui-tour button:nth-of-type(3n + 4) .gui-region b {
+    right: 57%;
+}
+
+.gui-tour button:nth-last-of-type(2) .gui-region b {
+    right: 6%;
+}
+
+.gui-tour button:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--links) 13%, transparent);
+}
+
+.gui-tour button:is(:hover, :focus-visible) .gui-region {
+    background: #23cbe633;
+    box-shadow: inset 0 0 0 2px #14b8d4;
+}
+
+.gui-tour button:is(:hover, :focus-visible) b {
+    background: #b84310;
+    z-index: 1;
+}

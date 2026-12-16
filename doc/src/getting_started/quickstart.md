@@ -2,12 +2,12 @@
 
 ## 1. The tgv app
 
+{{#include ../generated/gui/overview.html}}
+
 ```
 # Open the hg38 human reference genome
 tgv-gui
 ```
-
-TODO: interactive walkthrough
 
 ### tgv is keyboard-driven genome browser inspired by Vim
 You'll feel a super power after learning the key bindings. If you'are familiar with Vim, you 'll feel right at home. 

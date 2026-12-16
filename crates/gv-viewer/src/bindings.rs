@@ -1,9 +1,9 @@
-use crate::input_macros::bindings;
 use crate::keys::{
     Key,
     KeyCode::{self, *},
     KeyModifiers,
 };
+use crate::macros::bindings;
 
 bindings! {
     NormalAndInsert {

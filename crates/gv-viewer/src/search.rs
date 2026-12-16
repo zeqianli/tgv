@@ -1,4 +1,4 @@
-use crate::input_macros::search_forms;
+use crate::macros::search_forms;
 use crate::message::{Action, NavigationAction};
 use gv_core::message::{Movement, Zoom};
 

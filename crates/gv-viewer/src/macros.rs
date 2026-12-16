@@ -84,4 +84,41 @@ macro_rules! search_forms {
     };
 }
 
-pub(crate) use {bindings, commands, search_forms};
+macro_rules! panel_spec {
+    (title: $title:literal $(,)?) => {
+        PanelSpec {
+            title: $title,
+            description: None,
+        }
+    };
+    (title: $title:literal, description: $description:literal $(,)?) => {
+        PanelSpec {
+            title: $title,
+            description: Some($description),
+        }
+    };
+}
+
+macro_rules! layout_areas {
+    (@spec { panel: None, }) => { None };
+    (@spec { $($spec:tt)+ }) => { Some(panel_spec! { $($spec)+ }) };
+    ($($area:ident $(($payload:ty))? { $($spec:tt)+ })+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumDiscriminants)]
+        #[strum_discriminants(name(AreaKind), derive(Hash, serde::Serialize, serde::Deserialize))]
+        pub enum AreaType {
+            $($area $(($payload))?),+
+        }
+
+        impl AreaKind {
+            pub const ALL: &'static [Self] = &[$(Self::$area),+];
+
+            pub const fn panel_spec(self) -> Option<PanelSpec> {
+                match self {
+                    $(Self::$area => layout_areas!(@spec { $($spec)+ })),+
+                }
+            }
+        }
+    };
+}
+
+pub(crate) use {bindings, commands, layout_areas, panel_spec, search_forms};

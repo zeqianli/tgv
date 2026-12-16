@@ -56,7 +56,7 @@ pub struct App {
     /// The latest frame from the worker. `None` until the dataset opens.
     pub frame: Option<Arc<Frame>>,
     /// Why the dataset couldn't open.
-    failure: Option<String>,
+    pub failure: Option<String>,
     settings: Settings,
 
     /// The viewport after the pans and zooms sent to the worker, until a frame covers them.

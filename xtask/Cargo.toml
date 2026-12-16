@@ -9,3 +9,5 @@ clap.workspace = true
 gv-core.workspace = true
 gv-viewer.workspace = true
 tgv = { workspace = true, default-features = false }
+serde.workspace = true
+serde_json.workspace = true

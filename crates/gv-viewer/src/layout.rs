@@ -1,4 +1,7 @@
-use crate::message::FocusTarget;
+use crate::{
+    macros::{layout_areas, panel_spec},
+    message::FocusTarget,
+};
 use gv_core::{prelude::*, reference::Reference};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -91,20 +94,64 @@ impl TrackOrder {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AreaType {
-    Cytoband,
-    Coordinate,
-    Coverage(TrackId),
-    Alignment(TrackId),
-    Divider(FocusTarget),
-    Sequence,
-    GeneTrack,
-    Console,
-    Error,
-    Variant(TrackId),
-    Bed(TrackId),
-    Fill,
+pub struct PanelSpec {
+    pub title: &'static str,
+    pub description: Option<&'static str>,
+}
+
+impl PanelSpec {
+    pub const SIDEBAR: Self = panel_spec! {
+        title: "Sidebar",
+        description: "Toggle the sidebar.",
+    };
+}
+
+layout_areas! {
+    Cytoband {
+        title: "Cytoband",
+        //description: "",
+    }
+    Coordinate {
+        title: "Coordinates",
+        // description: "Zoom in by 2X. Zoom out by 2X.",
+    }
+    Coverage(TrackId) {
+        title: "Coverage",
+        // description: "Hover over a track for details on the message line.",
+    }
+    Alignment(TrackId) {
+        title: "Alignment track",
+        // description: "Right-click an alignment track for a menu.",
+    }
+    Divider(FocusTarget) {
+        panel: None,
+    }
+    Sequence {
+        title: "Reference sequence",
+        // description: "Click the sequence or the genes to focus the reference.",
+    }
+    GeneTrack {
+        title: "Reference genome features",
+        //description: "Right click · Open the track's menu. On a gene, BED, or variant track, it expands or collapses overlapping features.",
+    }
+    Console {
+        title: "Command line",
+        // description: "Enter command mode. Enter search mode.",
+    }
+    Error {
+        title: "Message line",
+        // description: "Hovering describes the read, base, gene, variant, or feature under the pointer in the message line.",
+    }
+    Variant(TrackId) {
+        title: "Variant track",
+        //description: "A click on a read, variant, or BED feature shows its details.",
+    }
+    Bed(TrackId) {
+        title: "BED track",
+    }
+    Fill {
+        panel: None,
+    }
 }
 
 impl AreaType {

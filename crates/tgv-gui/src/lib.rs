@@ -27,6 +27,10 @@ use settings::{Cli, resolve_settings};
 use std::path::PathBuf;
 use worker::WorkerHandle;
 
+pub fn default_window_size() -> gpui::Size<gpui::Pixels> {
+    size(px(1280.0), px(820.0))
+}
+
 pub fn run() -> Result<(), Error> {
     let cli = Cli::parse();
     let log_path = default_log_file_path();
@@ -50,7 +54,7 @@ pub fn run() -> Result<(), Error> {
     // The worker opens the dataset while the window starts.
     let (worker, events) = WorkerHandle::spawn(settings.clone(), startup_message);
     gpui_platform::application().run(move |cx| {
-        let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
+        let bounds = Bounds::centered(None, default_window_size(), cx);
         let window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

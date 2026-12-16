@@ -1,5 +1,7 @@
 # Developer documentation
 
+[Building the interactive GUI overview](gui-overview.md)
+
 ## Updating the command reference
 
 Edit the `commands!` declaration in `crates/gv-viewer/src/command.rs`. The first
