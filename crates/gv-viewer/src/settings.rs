@@ -38,13 +38,13 @@ pub struct ViewerArgs {
     #[arg(value_name = "files")]
     pub files: Vec<String>,
 
-    /// Starting region. Supported formats: [chr]:[pos] (e.g. 12:25398142); [gene] (e.g. TP53).
-    /// If not provided, TGV will find a default starting region.
+    /// Starting region. Supported formats: [chr]:[pos] (for example, 12:25398142) or [gene] (for example, TP53).
+    /// When omitted, tgv selects a default starting region.
     #[arg(short = 'r', long = "region")]
     pub region: Option<String>,
 
-    /// Reference genome. Defaults to hg38 when not specified and no session is resumed.
-    /// TGV supports all UCSC assemblies and accessions. See `tgv list` or `tgv list --all`.
+    /// Reference genome. Defaults to hg38 when omitted and no session is resumed.
+    /// tgv supports all UCSC assemblies and accessions. See `tgv list` or `tgv list --all`.
     /// Custom FASTA and 2bit reference files are also supported.
     #[arg(short = 'g', long = "reference")]
     pub reference: Option<String>,
@@ -54,15 +54,15 @@ pub struct ViewerArgs {
     #[arg(long)]
     pub no_reference: bool,
 
-    /// Always use the local resources
+    /// Always use local resources.
     #[arg(long, default_value_t = false)]
     pub offline: bool,
 
-    /// Always use the online resources (e.g. UCSC DB / API).
+    /// Always use online resources (for example, the UCSC database or API).
     #[arg(long, default_value_t = false)]
     pub online: bool,
 
-    /// Debug mode
+    /// Debug mode.
     #[arg(long)]
     pub debug: bool,
 

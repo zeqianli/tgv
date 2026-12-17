@@ -5,3 +5,4 @@ language = "en"
 
 [output.html]
 additional-css = ["theme/custom.css"]
+git-repository-url = "https://github.com/zeqianli/tgv"

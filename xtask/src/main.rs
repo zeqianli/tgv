@@ -1,6 +1,7 @@
 mod cli;
 mod formats;
 mod gui;
+mod install;
 mod mcp;
 mod tour;
 mod tui;
@@ -176,9 +177,8 @@ fn search_table() -> Result<String, Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let Task::Docs { check, capture } = Task::parse();
     let directory = "doc/src/generated";
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join(directory);
+    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = workspace_root.join(directory);
     if capture {
         gui::capture(&root.join("gui"))?;
         tui::capture(&root.join("tui"))?;
@@ -200,6 +200,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("cli-options.md", cli_docs.options),
         ("cli-subcommands.md", cli_docs.subcommands),
         ("formats.md", formats::render()?),
+        ("install.md", install::render(&workspace_root)?),
     ];
     let mut stale = Vec::new();
     for (name, table) in tables {

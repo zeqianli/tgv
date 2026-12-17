@@ -15,12 +15,12 @@ formats! {
     BgzippedVcf("VCF (bgzipped)", Variant, [".vcf.gz", ".vcf.bgz"]) {
         index: Optional([".tbi", ".csi"]),
         remote: S3,
-        description: "Ensure that large files are indexed to avoid slow down.",
+        description: "Index large files to avoid slowdowns.",
     }
     Bcf("BCF", Variant, [".bcf"]) {
         index: Required([".csi"]),
         remote: S3,
-        description: "Ensure that large files are indexed to avoid slow down.",
+        description: "Index large files to avoid slowdowns.",
     }
     Bed("BED", Feature, [".bed"]) {
         remote: S3,
@@ -30,7 +30,7 @@ formats! {
         index: Optional([".tbi", ".csi"]),
         remote: S3,
         edit: WholeFile,
-        description: "Ensure that large files are indexed to avoid slow down.",
+        description: "Index large files to avoid slowdowns.",
     }
     BigBed("bigBed", Feature, [".bb", ".bigbed"]) {
         index: BuiltIn,

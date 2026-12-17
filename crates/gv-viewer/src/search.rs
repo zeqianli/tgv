@@ -4,13 +4,13 @@ use gv_core::message::{Movement, Zoom};
 
 search_forms! {
     Position("<position>", "Go to a position on the current contig.", "1000"),
-    ContigPosition("<contig>:<position>", "Go to a position on named contig.", "17:7572659"),
+    ContigPosition("<contig>:<position>", "Go to a position on a named contig.", "17:7572659"),
     Region("<start>-<end>", "Fit a region on the current contig.", "1000-2000"),
     ContigRegion("<contig>:<start>-<end>", "Fit a region on a named contig.", "chr1:1,000-2,000"),
     Gene("<gene>", "Go to a gene.", "KRAS"),
     Hgvs(
         "<accession>:<expression>",
-        "Go to a position by HGVS-style expression. Local HGVS data is required.",
+        "Go to a position using an HGVS-style expression. Requires local HGVS data.",
         "NM_004985.5:c.35G>A",
         "NC_000012.12:g.25245350",
         "KRAS:c.35",

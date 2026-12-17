@@ -1,1 +1,3 @@
-{{#include generated/formats.md}}
+# Supported formats
+
+{{#include ./generated/formats.md}}

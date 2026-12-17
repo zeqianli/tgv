@@ -57,7 +57,6 @@ mod named {
     pub const RED_300: Rgb = Rgb::from_u32(0xfca5a5);
     pub const RED_800: Rgb = Rgb::from_u32(0x991b1b);
     pub const GREEN_200: Rgb = Rgb::from_u32(0xbbf7d0);
-    pub const GREEN_300: Rgb = Rgb::from_u32(0x86efac);
     pub const GREEN_400: Rgb = Rgb::from_u32(0x4ade80);
     pub const GREEN_500: Rgb = Rgb::from_u32(0x22c55e);
     pub const GREEN_700: Rgb = Rgb::from_u32(0x15803d);
@@ -67,7 +66,6 @@ mod named {
     pub const BLUE_600: Rgb = Rgb::from_u32(0x2563eb);
     pub const BLUE_700: Rgb = Rgb::from_u32(0x1d4ed8);
     pub const BLUE_800: Rgb = Rgb::from_u32(0x1e40af);
-    pub const YELLOW_300: Rgb = Rgb::from_u32(0xfde047);
     pub const YELLOW_700: Rgb = Rgb::from_u32(0xa16207);
     pub const VIOLET_400: Rgb = Rgb::from_u32(0xa78bfa);
     pub const INDIGO_400: Rgb = Rgb::from_u32(0x818cf8);
@@ -131,6 +129,7 @@ pub struct Palette {
 
     // Sequence
     pub SEQUENCE_FOREGROUND_COLOR: Rgb,
+    pub SEQUENCE_UNKNOWN_FOREGROUND_COLOR: Rgb,
     pub BASE_A: Rgb,
     pub BASE_C: Rgb,
     pub BASE_G: Rgb,
@@ -193,6 +192,13 @@ impl Palette {
             b'G' | b'g' => self.BASE_G,
             b'T' | b't' => self.BASE_T,
             _ => self.BASE_N,
+        }
+    }
+
+    pub fn base_foreground_color(&self, base: u8) -> Rgb {
+        match base {
+            b'A' | b'a' | b'C' | b'c' | b'G' | b'g' | b'T' | b't' => self.SEQUENCE_FOREGROUND_COLOR,
+            _ => self.SEQUENCE_UNKNOWN_FOREGROUND_COLOR,
         }
     }
 
@@ -304,11 +310,12 @@ pub const DARK_THEME: Palette = Palette {
 
     // Sequence
     SEQUENCE_FOREGROUND_COLOR: named::GRAY_900,
-    BASE_A: named::RED_300,
-    BASE_C: named::GREEN_300,
-    BASE_G: named::BLUE_300,
-    BASE_T: named::YELLOW_300,
-    BASE_N: named::GRAY_300,
+    SEQUENCE_UNKNOWN_FOREGROUND_COLOR: TEXT,
+    BASE_A: Rgb::from_u32(0xdc6868),
+    BASE_C: Rgb::from_u32(0x61e191),
+    BASE_G: Rgb::from_u32(0x35bae8),
+    BASE_T: Rgb::from_u32(0xf0c473),
+    BASE_N: Rgb::from_u32(0x606873),
 
     // Intervals
     VARIANT: named::VIOLET_400,

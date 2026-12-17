@@ -1,11 +1,11 @@
 | Argument | Description |
 |---|---|
 | `[files]...` | Input files |
-| `-r`, `--region <REGION>` | Starting region. Supported formats: [chr]:[pos] (e.g. 12:25398142); [gene] (e.g. TP53). If not provided, TGV will find a default starting region |
-| `-g`, `--reference <REFERENCE>` | Reference genome. Defaults to hg38 when not specified and no session is resumed. TGV supports all UCSC assemblies and accessions. See `tgv list` or `tgv list --all`. Custom FASTA and 2bit reference files are also supported |
+| `-r`, `--region <REGION>` | Starting region. Supported formats: [chr]:[pos] (for example, 12:25398142) or [gene] (for example, TP53). When omitted, tgv selects a default starting region |
+| `-g`, `--reference <REFERENCE>` | Reference genome. Defaults to hg38 when omitted and no session is resumed. tgv supports all UCSC assemblies and accessions. See `tgv list` or `tgv list --all`. Custom FASTA and 2bit reference files are also supported |
 | `--no-reference` | Do not display the reference genome. Requires at least one input file |
-| `--offline` | Always use the local resources |
-| `--online` | Always use the online resources (e.g. UCSC DB / API) |
+| `--offline` | Always use local resources |
+| `--online` | Always use online resources (for example, the UCSC database or API) |
 | `--debug` | Debug mode |
 | `--host <HOST>` | Choose the UCSC host. Defaults to auto when not specified<br>Possible values: `us`, `eu`, `auto` |
 | `--cache-dir <CACHE_DIR>` | Cache directory. Defaults to ~/.tgv when not specified |
