@@ -1,87 +1,74 @@
 # Quick start
 
-
 ## Download a local cache
 
-Although not required, downloading your commonly used refernce genomes (e.g human) is highly recommended. The local download drastically speeds up genome viewing and is required for some features (HGVS).
+A local cache is optional, but we recommend downloading the reference genomes you use often (for example, human). A local cache speeds up genome viewing and is required for features such as HGVS.
 
 ```bash
 # Example: download the hg38 reference genome. This can take a few minutes.
-# See available refernce genomes with `tgv list-reference`
+# See available reference genomes with `tgv list`.
 tgv download hg38
 ```
 
 ## The tgv desktop app
 
-```
-# Browse the hg38 human genome. You can also drag-and-drop bioinformatics files after app starts.
+```bash
+# Browse the hg38 human genome. You can also drag and drop bioinformatics files after the app starts.
 tgv-gui
 
-# Or, use the command line interface.
+# Or use the command-line interface.
 tgv-gui alignment.bam variants.vcf intervals.bed -g hg38
 ```
 
 {{#include ./generated/gui/overview.html}}
 
-Mouse and trackpad navigateion in tgv is intuitive. 
+Mouse and trackpad navigation in tgv is intuitive.
 
-**tgv's superpower is the Vim-inspired key-binding system.** It comes with a small learning curve but it gives you a superpower in navigation. If you'are familiar with Vim, you 'll feel right at home. 
+**tgv's superpower is its Vim-inspired key-binding system.** It has a small learning curve, but it gives you fast and powerful navigation. If you are familiar with Vim, you will feel right at home.
 
-Commonly used key bindings:
-- `h/l`: left and right. `H/L` for faster movement. Mouse, track pad and arrow keys for basic navigate
-- `j/k`: move up and down in the focused track. `J/K` for master movement
-- `w/b`: Beginning of the next / previous feature of the focused track:
-  - Alignments / references: next (`w`) or previous (`b`) exon
-  - Intervals (e.g. `bed`) or variants (`VCF`): next / previous variants ()
-- `z/o`: Zoom in / out
-- `u / Ctrl-r` | Undo / redo  the last navigateion 
+Common key bindings:
+- `h`/`l`: Move left or right. Use `H`/`L` for faster movement. You can also use a mouse, trackpad, or arrow keys for basic navigation.
+- `j`/`k`: Move up or down in the focused track. Use `J`/`K` for faster movement.
+- `w`/`b`: Move to the start of the next (`w`) or previous (`b`) feature in the focused track:
+  - Alignments and references: next (`w`) or previous (`b`) exon.
+  - Intervals (for example, BED) or variants (VCF): next (`w`) or previous (`b`) feature or variant.
+- `z`/`o`: Zoom in or out.
+- `u` / `Ctrl-r`: Undo or redo the last navigation step.
 
-Above are keybindings under **normal mode**, the default state of the app. Typing `:` switches from normal mode to **command mode**:
-- `:q` Quit. 
-- `:ls`: which contigs (`j/k` or arrow keys to select, `Esc` to return).
-- `:open path.bam`: Load a new file into the session
+These key bindings work in **normal mode**, the default state of the app. Press `:` to switch from normal mode to **command mode**:
+- `:q`: Quit.
+- `:ls`: Switch contigs (use `j`/`k` or the arrow keys to select, and press `Esc` to return).
+- `:open path.bam`: Load a new file into the session.
 
-`Esc` returns to normal mode. Typing `/` switches from normal mode to **search mode** to quickly navigate to genome locations. You can query by a rich query system:
-- Position on same contig (chromosom): `/1000` 
-- Position on the differen contig (chromosome) `/17:7572659` 
-- Gene name: `/KRAS` |
-- HGVS-style location: `KRAS:p.12`, `KRAS:c.35`
+Press `Esc` to return to normal mode. Press `/` in normal mode to enter **search mode** and move quickly to genome locations. Search mode supports these queries:
+- Position on the same contig (chromosome): `/1000`
+- Position on a different contig (chromosome): `/17:7572659`
+- Gene name: `/KRAS`
+- HGVS-style location: `/KRAS:p.12`, `/KRAS:c.35`
 
-See [usage](./usage.md) on more navigation key bindings. 
+See [Commands](./command.md) for more navigation key bindings.
 
 ## The tgv terminal app
 
 {{#include ./generated/tui/overview.html}}
 
-```
-# Browse the hg38 human reference genome in the terminal
+```bash
+# Browse the hg38 human reference genome in the terminal.
 tgv
-
 ```
 
-The TUI client is handy when the desktop app is not available (e.g. browsing files in the server through ssh sessions). TGV `TUI` shares the same genome browsing engine and keybinding system. 
+The TUI client is useful when the desktop app is not available, such as when you browse files on a server over SSH. The tgv TUI uses the same genome browsing engine and key-binding system.
 
-The TUI client cannot render continuous graphics becuase of terminal graphics constaints, including continous zoom, dense variant information at high zoom, etc.
+Because of terminal graphics limits, the TUI client cannot render continuous graphics such as smooth zoom or dense variant views at high zoom.
 
 ## Connect tgv to agents
 
 TODO
 
-{{#include ./generated/mcp/tools.md}}
+See [MCP server](./mcp.md) for setup instructions and the full list of tools.
 
 {{#include ./generated/mcp/sql-example.md}}
 
-
 ## Supported formats
 
-tgv supports major bioinformatics formats and reference genomes:
-- Reference: `hg38` (default) / hg19, most UCSC accession IDs, fastqs (indexed), `2bit`
-- Alignments: `BAM`, `CRAM`
-- Variants: `VCF` (uncompressed or compressed, index supported), `bcf`
-- Intervals: `bed` (uncompressed or compressed, index supported), `bigbed`
-- Continous: `bigwig`, `bedgraph`, `wig`
-
-tgv also support remote files:
-- HTTP
-- AWS, with SSO login supported
-- TODO
+tgv supports major bioinformatics formats and reference genomes, in both local and remote storage. See [Supported formats](./formats.md) for details.

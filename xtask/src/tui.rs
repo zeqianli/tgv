@@ -230,7 +230,7 @@ pub fn render(root: &Path) -> Result<String, Box<dyn Error>> {
     tour::render(
         layout,
         Viewer::Tui,
-        "../generated/tui/overview.png",
+        "./generated/tui/overview.png",
         "The terminal",
     )
 }

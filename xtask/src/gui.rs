@@ -39,7 +39,7 @@ pub fn render(root: &Path) -> Result<String, Box<dyn Error>> {
     tour::render(
         layout,
         Viewer::Gui,
-        "../generated/gui/overview.png",
+        "./generated/gui/overview.png",
         "The window",
     )
 }

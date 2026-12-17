@@ -14,3 +14,4 @@ tgv = { workspace = true, default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+toml.workspace = true

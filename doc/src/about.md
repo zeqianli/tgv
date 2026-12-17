@@ -1,22 +1,19 @@
 # About tgv
 
-TGV is a fast, native, and feature-rich tool suite to explore and analyze genomics data. TGV includes a desktop app, a TUI (terminal user interface), and a MCP server. It aims to provide an modern and user-friendly genomics research experience.
+tgv is a fast, native, and feature-rich tool suite to explore and analyze genomics data. tgv includes a desktop app, a TUI (terminal user interface), and an MCP server. It aims to provide a modern and user-friendly genomics research experience.
 
-TODO: demo video / screenshot
+![tgv desktop app](./generated/gui/overview.png)
 
-# Installation
+## Installation
 
-```
-# TODO: install command
-```
+{{#include ./generated/install.md}}
 
-Verify the install
-```
-tgv -v
-
+Verify the installation:
+```bash
+tgv --version
 ```
 
-# Build from source
+## Build from source
 
 ```bash
 git clone https://github.com/zeqianli/tgv.git
