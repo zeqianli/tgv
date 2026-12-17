@@ -36,8 +36,11 @@ macro_rules! commands {
     (@handler $args:ident: $make:expr) => { Handler::$args(|arg| Action::from(($make)(arg))) };
     (@case) => { false };
     (@case $ignore_case:literal) => { $ignore_case };
+    (@priority) => { 0usize };
+    (@priority $priority:expr) => { $priority };
     ($(
         $variant:ident($name:literal $(, $alias:literal)*) {
+            $(priority: $priority:expr,)?
             $(ignore_case: $ignore_case:literal,)?
             description: $description:literal,
             $(examples: [$($example:literal),*],)?
@@ -50,7 +53,33 @@ macro_rules! commands {
         }
 
         impl Command {
-            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+            pub const ALL: &'static [Self] = {
+                const COUNT: usize = (&[$(Command::$variant),*] as &[Command]).len();
+                const SORTED: [Command; COUNT] = {
+                    let mut entries: [(Command, usize); COUNT] = [
+                        $((Command::$variant, commands!(@priority $($priority)?))),*
+                    ];
+                    let mut i = 1;
+                    while i < COUNT {
+                        let mut j = i;
+                        while j > 0 && entries[j].1 > entries[j - 1].1 {
+                            let tmp = entries[j];
+                            entries[j] = entries[j - 1];
+                            entries[j - 1] = tmp;
+                            j -= 1;
+                        }
+                        i += 1;
+                    }
+                    let mut sorted: [Command; COUNT] = [$(Command::$variant),*];
+                    let mut k = 0;
+                    while k < COUNT {
+                        sorted[k] = entries[k].0;
+                        k += 1;
+                    }
+                    sorted
+                };
+                &SORTED
+            };
 
             pub const fn spec(self) -> CommandSpec {
                 match self {

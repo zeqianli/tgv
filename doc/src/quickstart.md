@@ -13,55 +13,59 @@ tgv download hg38
 
 ## The tgv desktop app
 
+```
+# Browse the hg38 human genome. You can also drag-and-drop bioinformatics files after app starts.
+tgv-gui
+
+# Or, use the command line interface.
+tgv-gui alignment.bam variants.vcf intervals.bed -g hg38
+```
+
 {{#include ./generated/gui/overview.html}}
 
-```
-# Open the hg38 human reference genome
-tgv-gui
-```
+Mouse and trackpad navigateion in tgv is intuitive. 
 
-**Key-binding is the superpower of tgv. ** If you'are familiar with Vim, you 'll feel right at home. 
+**tgv's superpower is the Vim-inspired key-binding system.** It comes with a small learning curve but it gives you a superpower in navigation. If you'are familiar with Vim, you 'll feel right at home. 
 
-You can use mouse and arrow keys for basic navigate. Commonly used key bindings:
-  - `h/l`: left and right. `H/L` for faster movement
-  - `j/k`: move up and down in the focused track. `J/K` for master movement
-  - `w/b`: Beginning of the next / previous feature of the focused track:
-    - Alignments / references: next (`w`) or previous (`b`) exon
-    - Intervals (e.g. `bed`) or variants (`VCF`): next / previous variants ()
-  - `z/o`: Zoom in / out
-  - `u / Ctrl-r` | Undo / redo  the last navigateion 
+Commonly used key bindings:
+- `h/l`: left and right. `H/L` for faster movement. Mouse, track pad and arrow keys for basic navigate
+- `j/k`: move up and down in the focused track. `J/K` for master movement
+- `w/b`: Beginning of the next / previous feature of the focused track:
+  - Alignments / references: next (`w`) or previous (`b`) exon
+  - Intervals (e.g. `bed`) or variants (`VCF`): next / previous variants ()
+- `z/o`: Zoom in / out
+- `u / Ctrl-r` | Undo / redo  the last navigateion 
 
-The app starts in **normal mode** by default. `:` switches from normal mode to **command mode**:
-  - `:q` Quit. 
-  - `:ls`: list contigs (`j/k` or arrow keys to select 
-  - `:open path.bam`: Load a new file into the session
-  - `Esc` | Return to normal or insert mode, whichever you came from | |
+Above are keybindings under **normal mode**, the default state of the app. Typing `:` switches from normal mode to **command mode**:
+- `:q` Quit. 
+- `:ls`: which contigs (`j/k` or arrow keys to select, `Esc` to return).
+- `:open path.bam`: Load a new file into the session
 
-`/` switches from normal mode to **search mode** to quickly navigate to genoe locations. Valid quries include:
-  - Position on same contig (chromosom): `/1000` 
-  - Position on the differen contig (chromosome) `/17:7572659` 
-  - Gene name: `/KRAS` |
-  - HGVS-style location: `KRAS:p.12`, `KRAS:c.35`
-  - `Esc` return to normal mode
+`Esc` returns to normal mode. Typing `/` switches from normal mode to **search mode** to quickly navigate to genome locations. You can query by a rich query system:
+- Position on same contig (chromosom): `/1000` 
+- Position on the differen contig (chromosome) `/17:7572659` 
+- Gene name: `/KRAS` |
+- HGVS-style location: `KRAS:p.12`, `KRAS:c.35`
 
-See [usage](./usage.md) on more nabvigation key bindings. 
+See [usage](./usage.md) on more navigation key bindings. 
 
 ## The tgv terminal app
 
 {{#include ./generated/tui/overview.html}}
 
 ```
-# Open the hg38 human reference genome
+# Browse the hg38 human reference genome in the terminal
 tgv
-
 
 ```
 
-The TUI client share the same genome viewer engine with the `tgv` app. This comes in handy when the app is not available (e.g. remote ssh sessions). The TUI client cannot render continuous graphics becuase of terminal graphics constaints, including continous zoom, dense variant information at high zoom, etc.
+The TUI client is handy when the desktop app is not available (e.g. browsing files in the server through ssh sessions). TGV `TUI` shares the same genome browsing engine and keybinding system. 
 
-The same key inding applies.
+The TUI client cannot render continuous graphics becuase of terminal graphics constaints, including continous zoom, dense variant information at high zoom, etc.
 
 ## Connect tgv to agents
+
+TODO
 
 {{#include ./generated/mcp/tools.md}}
 

@@ -4,6 +4,7 @@ use gv_core::{message::AlignmentDisplayOption, reference::Reference, settings::e
 
 commands! {
     Quit("q") {
+        priority: 10,
         description: "Quit. Blocked if there is unsaved track edits.",
         handler: Simple(SessionAction::Quit),
     }
@@ -12,10 +13,12 @@ commands! {
         handler: Simple(SessionAction::ForceQuit),
     }
     Contigs("ls") {
+        priority: 9,
         description: "Open the contig list.",
         handler: Simple(InputAction::OpenContigList),
     }
     ChangeReference("change-reference") {
+        priority: 7,
         description: "Close all tracks and load a new reference. Save track changes first.",
         examples: [":change-reference hg19"],
         handler: Reference(|reference| SessionAction::ChangeReference { reference, force: false }),
@@ -54,6 +57,7 @@ commands! {
         handler: Simple(TrackAction::NewBedTrack),
     }
     Open("open", "e") {
+        priority: 8,
         description: "Open one or more files as tracks. Quote paths that contain spaces.",
         examples: [":e reads.bam 'my peaks.bed'"],
         handler: Paths(TrackAction::OpenFiles),
