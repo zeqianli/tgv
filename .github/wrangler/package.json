@@ -1,0 +1,7 @@
+{
+  "name": "tgv-doc",
+  "private": true,
+  "devDependencies": {
+    "wrangler": "4.136.1"
+  }
+}
