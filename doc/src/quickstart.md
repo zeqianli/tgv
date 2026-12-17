@@ -63,11 +63,17 @@ Because of terminal graphics limits, the TUI client cannot render continuous gra
 
 ## Connect tgv to agents
 
-TODO
+Agents can connect to tgv through MCP (Model Context Protocol): 
 
-See [MCP server](./mcp.md) for setup instructions and the full list of tools.
+```bash
+codex mcp add tgv -- tgv mcp
+claude mcp add tgv -- tgv mcp
+agy mcp add tgv -- tgv mcp
 
-{{#include ./generated/mcp/sql-example.md}}
+# Or, ask your agents on how to install MCP servers
+```
+
+Agents can control datasets in the tgv session, navigate genomes, or perform complex analysis through SQL queries powered by the performant data engine in tgv. See [MCP server](./mcp.md) the full list of tools (or ask your agents).
 
 ## Supported formats
 
