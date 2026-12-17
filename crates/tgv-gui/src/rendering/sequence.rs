@@ -30,7 +30,7 @@ pub fn render_sequence(
                 paint_letter(
                     rect,
                     base as char,
-                    palette.SEQUENCE_FOREGROUND_COLOR,
+                    palette.base_foreground_color(base),
                     window,
                     cx,
                 )?;

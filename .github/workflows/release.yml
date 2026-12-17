@@ -355,3 +355,12 @@ jobs:
     secrets: inherit
     permissions:
       "contents": "write"
+
+  custom-docs:
+    needs:
+      - plan
+      - announce
+    uses: $/.github/workflows/docs.yml
+    with:
+      plan: ${{ needs.plan.outputs.val }}
+    secrets: inherit

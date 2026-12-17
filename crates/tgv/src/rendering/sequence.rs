@@ -41,7 +41,7 @@ fn render_sequence_at_1x(
             area.y,
             base.to_string(),
             Style::default()
-                .fg(to_color(pallete.SEQUENCE_FOREGROUND_COLOR))
+                .fg(to_color(pallete.base_foreground_color(base as u8)))
                 .bg(to_color(pallete.base_color(base as u8))),
         );
     }
