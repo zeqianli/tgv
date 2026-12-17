@@ -1,6 +1,6 @@
 # Summary
 
-[Getting started](./index.md)
+[About tgv](./about.md)
 
 [Quick start](./quickstart.md)
 

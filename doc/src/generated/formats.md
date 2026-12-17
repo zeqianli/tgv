@@ -1,13 +1,13 @@
 <div class="format-tables">
 
-### Alignments
+## Alignments
 
 | Extensions | Remote | Description |
 |---|---|---|
 | `.bam` | S3 | Requires `.bai` index. |
 | `.cram` |  | Requires `.crai` index.<br>tgv decodes CRAM records with its own reference. |
 
-### Variants
+## Variants
 
 | Extensions | Remote | Description |
 |---|---|---|
@@ -15,7 +15,7 @@
 | `.vcf.gz`, `.vcf.bgz` | S3 | Optional `.tbi` or `.csi` index.<br>Ensure that large files are indexed to avoid slow down. |
 | `.bcf` | S3 | Requires `.csi` index.<br>Ensure that large files are indexed to avoid slow down. |
 
-### BED
+## BED
 
 | Extensions | Remote | Description |
 |---|---|---|
@@ -23,7 +23,7 @@
 | `.bed.gz` | S3 | Optional `.tbi` or `.csi` index.<br>Editable when unindexed.<br>Ensure that large files are indexed to avoid slow down. |
 | `.bb`, `.bigbed` |  |  |
 
-### Continuous
+## Continuous
 
 | Extensions | Remote | Description |
 |---|---|---|
@@ -32,7 +32,7 @@
 | `.bedgraph.gz` |  | Optional `.tbi` or `.csi` index. |
 | `.wig`, `.wiggle` |  |  |
 
-### Reference
+## Reference
 
 | Extensions | Remote | Description |
 |---|---|---|

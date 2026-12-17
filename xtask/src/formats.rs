@@ -27,7 +27,7 @@ pub fn render() -> Result<String, Box<dyn Error>> {
         first = false;
         writeln!(
             out,
-            "### {}\n\n| Extensions | Remote | Description |\n|---|---|---|",
+            "## {}\n\n| Extensions | Remote | Description |\n|---|---|---|",
             category.label()
         )?;
         for spec in specs {
