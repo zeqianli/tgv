@@ -2,12 +2,15 @@
 
 [Getting started](./index.md)
 
-- [Installation](./getting_started/installation.md)
-- [Quick start](./getting_started/quickstart.md)
+[Quick start](./quickstart.md)
 
-# Guide
-- [Usage](./usage.md)
-- [Commands](./guide/command.md)
-- [The window](./guide/gui.md)
-- [Session files](./guide/session.md)
-- [Local MCP server](./guide/server.md)
+## Guide
+
+[Supported formats](./formats.md)
+
+[Commands](./command.md)
+
+
+[Session files](./session.md)
+
+[Local MCP server](./mcp.md)

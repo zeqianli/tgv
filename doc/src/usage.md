@@ -6,10 +6,6 @@ tgv [options] [files...]
 
 For example, `tgv -g hg38 -r chr20:88108 /data/simple.bam /data/simple.vcf /data/simple.bed`.
 
-## Supported formats
-
-{{#include generated/formats.md}}
-
 ## Command-line options
 
 {{#include generated/cli-options.md}}

@@ -1,0 +1,6 @@
+GUI
+TUI
+Contig
+MCP
+HGVS
+UCSC
