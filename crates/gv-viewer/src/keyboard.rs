@@ -611,7 +611,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::tab_completes_selected("", vec![KeyCode::Down, KeyCode::Tab], "q!", false)]
+    #[case::tab_completes_selected("", vec![KeyCode::Down, KeyCode::Tab], "ls", false)]
     #[case::tab_appends_space_for_required_arg("op", vec![KeyCode::Tab], "open ", true)]
     #[case::enter_populates_on_empty("", vec![KeyCode::Enter], "q", false)]
     #[case::enter_populates_partial("p", vec![KeyCode::Enter], "paired", false)]
