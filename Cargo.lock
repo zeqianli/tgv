@@ -3318,7 +3318,7 @@ dependencies = [
 
 [[package]]
 name = "gv-core"
-version = "0.6.0-rc1"
+version = "0.6.0"
 dependencies = [
  "async-compression",
  "async-trait",
@@ -3348,7 +3348,7 @@ dependencies = [
 
 [[package]]
 name = "gv-mcp"
-version = "0.6.0-rc1"
+version = "0.6.0"
 dependencies = [
  "gv-core",
  "gv-session",
@@ -3363,7 +3363,7 @@ dependencies = [
 
 [[package]]
 name = "gv-session"
-version = "0.6.0-rc1"
+version = "0.6.0"
 dependencies = [
  "gv-core",
  "log",
@@ -3378,7 +3378,7 @@ dependencies = [
 
 [[package]]
 name = "gv-viewer"
-version = "0.6.0-rc1"
+version = "0.6.0"
 dependencies = [
  "clap",
  "gv-core",
@@ -9421,7 +9421,7 @@ dependencies = [
 
 [[package]]
 name = "tgv"
-version = "0.6.0-rc1"
+version = "0.6.0"
 dependencies = [
  "clap",
  "crossterm",
@@ -9448,7 +9448,7 @@ dependencies = [
 
 [[package]]
 name = "tgv-gui"
-version = "0.6.0-rc1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",

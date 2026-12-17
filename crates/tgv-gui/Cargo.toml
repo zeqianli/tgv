@@ -1,6 +1,6 @@
 [package]
 name = "tgv-gui"
-version = "0.6.0-rc1"
+version = "0.6.0"
 edition = "2024"
 description = "A graphical genome viewer with TGV's keys and layout."
 license = "MIT"
