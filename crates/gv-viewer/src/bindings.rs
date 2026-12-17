@@ -7,12 +7,12 @@ use crate::macros::bindings;
 
 bindings! {
     NormalAndInsert {
-        Left [ch('h')] [plain(Left)] => "Move left by 1 units.",
-        FarLeft(columns: u64 = 30) [ch('H')] => format!("Move left by {columns} units."),
-        Right [ch('l')] [plain(Right)] => "Move right by 1 columns.",
-        FarRight(columns: u64 = 30) [ch('L')] => format!("Move right by {columns} columns."),
-        ZoomIn(factor: u64 = 2) [ch('z')] => format!("Zoom in by {factor}X."),
-        ZoomOut(factor: u64 = 2) [ch('o')] => format!("Zoom out by {factor}X."),
+        Left [ch('h')] [plain(Left)] => "Move left one column.",
+        FarLeft(columns: u64 = 30) [ch('H')] => format!("Move left {columns} columns."),
+        Right [ch('l')] [plain(Right)] => "Move right one column.",
+        FarRight(columns: u64 = 30) [ch('L')] => format!("Move right {columns} columns."),
+        ZoomIn(factor: u64 = 2) [ch('z')] => format!("Zoom in by {factor}x."),
+        ZoomOut(factor: u64 = 2) [ch('o')] => format!("Zoom out by {factor}x."),
         Cancel [plain(Esc)] => "Cancel pending input. In insert mode, return to normal mode if nothing is pending.",
         Command [ch(':')] => "Enter command mode.",
         Search [ch('/')] => "Enter search mode.",
@@ -43,7 +43,7 @@ bindings! {
         Top [ch('g'), ch('g')] => "Scroll to the first row.",
         Bottom [ch('g'), ch('G')] => "Scroll to the last row.",
         Insert [ch('i')] => "Enter insert mode to edit the focused BED track.",
-        Append [ch('a')] => "Enter insert mode and move right one column to edit the focused BED track. ",
+        Append [ch('a')] => "Enter insert mode and move right one column to edit the focused BED track.",
         Back [ch('u')] => "Undo the last navigation.",
         Forward [ctrl(Char('r'))] => "Redo the last navigation.",
     }
@@ -64,12 +64,12 @@ bindings! {
 
 bindings! {
     Contig {
-        Next [ch('j')] [plain(Down)] => "Move down by 1 contig.",
-        Previous [ch('k')] [plain(Up)] => "Move up by 1 contig.",
-        PageDown(n: usize = 30) [ch('}')] => format!("Move down by {n} contigs."),
-        PageUp(n: usize = 30) [ch('{')] => format!("Move up by {n} contigs."),
-        Jump [plain(Enter)] => "Switch to the selected contig and enter normal mode",
-        Cancel [plain(Esc)] => "Return to normal mode without switching contig.",
+        Next [ch('j')] [plain(Down)] => "Move down one contig.",
+        Previous [ch('k')] [plain(Up)] => "Move up one contig.",
+        PageDown(n: usize = 30) [ch('}')] => format!("Move down {n} contigs."),
+        PageUp(n: usize = 30) [ch('{')] => format!("Move up {n} contigs."),
+        Jump [plain(Enter)] => "Switch to the selected contig and enter normal mode.",
+        Cancel [plain(Esc)] => "Return to normal mode without switching contigs.",
     }
 }
 

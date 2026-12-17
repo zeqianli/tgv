@@ -8,12 +8,12 @@
 | `d` | Follow with a motion to remove the bases it covers. |
 | `u` | Undo the last edit. |
 | `Ctrl-r` | Redo the last undone edit. |
-| `h`, `Left` | Move left by 1 units. |
-| `H` | Move left by 30 units. |
-| `l`, `Right` | Move right by 1 columns. |
-| `L` | Move right by 30 columns. |
-| `z` | Zoom in by 2X. |
-| `o` | Zoom out by 2X. |
+| `h`, `Left` | Move left one column. |
+| `H` | Move left 30 columns. |
+| `l`, `Right` | Move right one column. |
+| `L` | Move right 30 columns. |
+| `z` | Zoom in by 2x. |
+| `o` | Zoom out by 2x. |
 | `Esc` | Cancel pending input. In insert mode, return to normal mode if nothing is pending. |
 | `:` | Enter command mode. |
 | `/` | Enter search mode. |

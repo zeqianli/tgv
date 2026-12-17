@@ -108,7 +108,7 @@ struct AttachRequest {
 #[tool_router]
 impl McpHandler {
     #[tool(
-        description = "List the open TGV viewers: each one's pid, kind (tui or gui), reference, files, displayed locus, and start time, and which one this server uses. Use it to choose a viewer when several are open."
+        description = "List the open tgv viewers: each viewer's PID, kind (tui or gui), reference, files, displayed locus, start time, and which viewer this server uses. Use this tool to choose a viewer when several are open."
     )]
     async fn list_viewers(&self) -> CallToolResult {
         let viewers = SessionConnection::list_viewers()
@@ -124,7 +124,7 @@ impl McpHandler {
     }
 
     #[tool(
-        description = "Send later calls to the TGV viewer with this pid, from list_viewers. When several viewers are open and the question doesn't say which one, ask the user before attaching."
+        description = "Send later calls to the tgv viewer with this PID, from list_viewers. When several viewers are open and the question does not specify which one, ask the user before attaching."
     )]
     async fn attach(&self, Parameters(request): Parameters<AttachRequest>) -> CallToolResult {
         let result = match SessionConnection::connect_to(request.pid).await {
@@ -154,7 +154,7 @@ impl McpHandler {
     }
 
     #[tool(
-        description = "Load or replace a dataset from files on this computer. Track IDs reset on replacement. A dataset that a TGV viewer displays can't be replaced."
+        description = "Load or replace a dataset from files on this computer. Track IDs reset on replacement. A dataset displayed by a tgv viewer cannot be replaced."
     )]
     async fn load_dataset(
         &self,
@@ -190,14 +190,14 @@ impl McpHandler {
     }
 
     #[tool(
-        description = "Show a 1-based inclusive region in the user's TGV viewer, fitted to the screen. The viewer tells the user how to go back. Needs a running TGV viewer."
+        description = "Show a 1-based inclusive region in the user's tgv viewer, fitted to the screen. The viewer tells the user how to go back. Requires a running tgv viewer."
     )]
     async fn navigate(&self, Parameters(request): Parameters<NavigateRequest>) -> CallToolResult {
         tool_result(self.call(Call::Navigate(request)).await)
     }
 
     #[tool(
-        description = "Report the region and zoom that the user's TGV viewer shows. Needs a running TGV viewer."
+        description = "Report the region and zoom shown in the user's tgv viewer. Requires a running tgv viewer."
     )]
     async fn view_state(&self) -> CallToolResult {
         tool_result(self.call(Call::ViewState).await)

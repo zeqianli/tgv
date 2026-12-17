@@ -5,11 +5,11 @@ use gv_core::{message::AlignmentDisplayOption, reference::Reference, settings::e
 commands! {
     Quit("q") {
         priority: 10,
-        description: "Quit. Blocked if there is unsaved track edits.",
+        description: "Quit. Blocked if there are unsaved track edits.",
         handler: Simple(SessionAction::Quit),
     }
     ForceQuit("q!") {
-        description: "Quit and discard unsaved track edites.",
+        description: "Quit and discard unsaved track edits.",
         handler: Simple(SessionAction::ForceQuit),
     }
     Contigs("ls") {
@@ -38,12 +38,12 @@ commands! {
         handler: Simple(TrackAction::SetAlignmentOption(vec![])),
     }
     Write("w") {
-        description: "Save the editted BED track in focus. If a local path is not provided, overwrite the original BED file.",
+        description: "Save the edited BED track in focus. If no local path is provided, overwrite the original BED file.",
         examples: [":w", ":w ./peaks.bed"],
         handler: OptionalPath(SessionAction::WriteTrack),
     }
     WriteAndQuit("wq") {
-        description: "Save the editted BED track in focus and quit. If a local path is not provided, overwrite the original BED file.",
+        description: "Save the edited BED track in focus and quit. If no local path is provided, overwrite the original BED file.",
         examples: [":wq", ":wq ./peaks.bed"],
         handler: OptionalPath(SessionAction::WriteAndQuit),
     }

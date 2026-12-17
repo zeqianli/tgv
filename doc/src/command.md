@@ -2,7 +2,7 @@
 
 ## Normal mode
 
-Most normal mode commands support a count prefix, as in Vim (for example, `20h` moves left by 20 units).
+Most normal mode commands support a count prefix, as in Vim (for example, `20h` moves left 20 columns).
 
 {{#include ./generated/normal.md}}
 

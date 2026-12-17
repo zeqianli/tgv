@@ -12,15 +12,15 @@
 | Extensions | Remote | Description |
 |---|---|---|
 | `.vcf` | S3 |  |
-| `.vcf.gz`, `.vcf.bgz` | S3 | Optional `.tbi` or `.csi` index.<br>Ensure that large files are indexed to avoid slow down. |
-| `.bcf` | S3 | Requires `.csi` index.<br>Ensure that large files are indexed to avoid slow down. |
+| `.vcf.gz`, `.vcf.bgz` | S3 | Optional `.tbi` or `.csi` index.<br>Index large files to avoid slowdowns. |
+| `.bcf` | S3 | Requires `.csi` index.<br>Index large files to avoid slowdowns. |
 
 ## BED
 
 | Extensions | Remote | Description |
 |---|---|---|
 | `.bed` | S3 | Editable. |
-| `.bed.gz` | S3 | Optional `.tbi` or `.csi` index.<br>Editable when unindexed.<br>Ensure that large files are indexed to avoid slow down. |
+| `.bed.gz` | S3 | Optional `.tbi` or `.csi` index.<br>Editable when unindexed.<br>Index large files to avoid slowdowns. |
 | `.bb`, `.bigbed` |  |  |
 
 ## Continuous
