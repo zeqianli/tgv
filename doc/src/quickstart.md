@@ -1,6 +1,17 @@
 # Quick start
 
-## 1. The tgv app
+
+## Download a local cache
+
+Although not required, downloading your commonly used refernce genomes (e.g human) is highly recommended. The local download drastically speeds up genome viewing and is required for some features (HGVS).
+
+```bash
+# Example: download the hg38 reference genome. This can take a few minutes.
+# See available refernce genomes with `tgv list-reference`
+tgv download hg38
+```
+
+## The tgv desktop app
 
 {{#include ./generated/gui/overview.html}}
 
@@ -9,10 +20,9 @@
 tgv-gui
 ```
 
-### tgv is keyboard-driven genome browser inspired by Vim
-You'll feel a super power after learning the key bindings. If you'are familiar with Vim, you 'll feel right at home. 
+**Key-binding is the superpower of tgv. ** If you'are familiar with Vim, you 'll feel right at home. 
 
-The app starts in **normal mode** by default. You can use mouse and arrow keys for basic navigate. Commonly used key bindings:
+You can use mouse and arrow keys for basic navigate. Commonly used key bindings:
   - `h/l`: left and right. `H/L` for faster movement
   - `j/k`: move up and down in the focused track. `J/K` for master movement
   - `w/b`: Beginning of the next / previous feature of the focused track:
@@ -21,7 +31,7 @@ The app starts in **normal mode** by default. You can use mouse and arrow keys f
   - `z/o`: Zoom in / out
   - `u / Ctrl-r` | Undo / redo  the last navigateion 
 
-`:` switches from normal mode to **command mode**:
+The app starts in **normal mode** by default. `:` switches from normal mode to **command mode**:
   - `:q` Quit. 
   - `:ls`: list contigs (`j/k` or arrow keys to select 
   - `:open path.bam`: Load a new file into the session
@@ -34,9 +44,9 @@ The app starts in **normal mode** by default. You can use mouse and arrow keys f
   - HGVS-style location: `KRAS:p.12`, `KRAS:c.35`
   - `Esc` return to normal mode
 
-See [usage](../usage.md) on more nabvigation key bindings. 
+See [usage](./usage.md) on more nabvigation key bindings. 
 
-## 2. Run tgv in the terminal
+## The tgv terminal app
 
 {{#include ./generated/tui/overview.html}}
 
@@ -51,14 +61,14 @@ The TUI client share the same genome viewer engine with the `tgv` app. This come
 
 The same key inding applies.
 
-## 3. Connect tgv to agents
+## Connect tgv to agents
 
 {{#include ./generated/mcp/tools.md}}
 
 {{#include ./generated/mcp/sql-example.md}}
 
 
-### 4. Supported formats
+## Supported formats
 
 tgv supports major bioinformatics formats and reference genomes:
 - Reference: `hg38` (default) / hg19, most UCSC accession IDs, fastqs (indexed), `2bit`
