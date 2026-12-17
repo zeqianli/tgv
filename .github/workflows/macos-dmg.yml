@@ -98,7 +98,8 @@ jobs:
           mkdir -p build/dmg-root
           ditto build/TGV.app build/dmg-root/TGV.app
           ln -s /Applications build/dmg-root/Applications
-          hdiutil create -volname "TGV" -srcfolder build/dmg-root -ov -format UDZO "build/$DMG_NAME"
+          DMG_MB=$(( $(du -sm build/dmg-root | cut -f1) * 2 + 64 ))
+          hdiutil create -volname "TGV" -srcfolder build/dmg-root -fs HFS+ -size "${DMG_MB}m" -ov -format UDZO "build/$DMG_NAME"
           codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "build/$DMG_NAME"
           codesign --verify --strict "build/$DMG_NAME"
 
