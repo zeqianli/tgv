@@ -13,6 +13,15 @@ Verify the installation:
 tgv --version
 ```
 
+Connect tgv to agents through MCP:
+```bash
+codex mcp add tgv -- tgv mcp
+claude mcp add tgv -- tgv mcp
+agy mcp add tgv -- tgv mcp
+
+# Or, ask your agents on how to install MCP servers
+```
+
 ## Build from source
 
 ```bash
