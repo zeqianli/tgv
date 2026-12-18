@@ -1,0 +1,60 @@
+[changelog]
+header = """
+# Changelog
+
+"""
+body = """
+{% if version -%}
+    ## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else -%}
+    ## [Unreleased]
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+    ### {{ group | striptags | trim | upper_first }}
+    {% for commit in commits %}
+        - {% if commit.remote and commit.remote.pr_title -%}
+            {{ commit.remote.pr_title | trim | upper_first }}
+        {%- elif commit.merge_commit and commit.body -%}
+            {{ commit.body | split(pat="\\n") | first | trim | upper_first }}
+        {%- else -%}
+            {{ commit.message | upper_first | trim }}
+        {%- endif -%}
+        {%- if commit.remote and commit.remote.pr_number %} ([#{{ commit.remote.pr_number }}](https://github.com/zeqianli/tgv/pull/{{ commit.remote.pr_number }})){% endif -%}
+        {%- if commit.remote and commit.remote.username and commit.remote.username != "zeqianli" %} by @{{ commit.remote.username }}{% endif %}
+    {% endfor %}
+{% endfor %}
+"""
+trim = true
+footer = ""
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+commit_parsers = [
+  { message = '^(?i)(save|sae|wip)\b', skip = true },
+  { message = '^(?i)merge (branch|main|remote)', skip = true },
+  { message = '^(?i)bump version', skip = true },
+  { message = '^Merge pull request #[0-9]+ from [^/]+/(feat|feature)/', group = '<!-- 0 -->Features' },
+  { message = '^Merge pull request #[0-9]+ from [^/]+/fix/', group = '<!-- 1 -->Bug fixes' },
+  { message = '^Merge pull request #[0-9]+ from [^/]+/(perf|performance)/', group = '<!-- 2 -->Performance' },
+  { message = '^Merge pull request #[0-9]+ from [^/]+/doc/', group = '<!-- 3 -->Documentation' },
+  { message = '^Merge pull request #[0-9]+ from [^/]+/refactor/', group = '<!-- 4 -->Refactoring' },
+  { message = '^Merge pull request #[0-9]+ from ', group = '<!-- 5 -->Other' },
+  { message = '^(?i)feat(\([^)]*\))?[: ]', group = '<!-- 0 -->Features' },
+  { message = '^(?i)fix(\([^)]*\))?[: ]', group = '<!-- 1 -->Bug fixes' },
+  { message = '^(?i)perf(\([^)]*\))?[: ]', group = '<!-- 2 -->Performance' },
+  { message = '^(?i)docs?(\([^)]*\))?[: ]', group = '<!-- 3 -->Documentation' },
+  { message = '^(?i)refactor(\([^)]*\))?[: ]', group = '<!-- 4 -->Refactoring' },
+  { message = '^(?i)(style|test|chore|ci|build)(\([^)]*\))?:', skip = true },
+  { message = '.*', group = '<!-- 5 -->Other' },
+]
+filter_commits = true
+tag_pattern = "v[0-9].*"
+ignore_tags = "-(rc|alpha|beta)"
+topo_order = false
+sort_commits = "newest"
+
+[remote.github]
+owner = "zeqianli"
+repo = "tgv"

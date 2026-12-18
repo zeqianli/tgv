@@ -82,7 +82,8 @@ jobs:
             jq -e --arg tag "$GITHUB_REF_NAME" '
               .announcement_tag == $tag and
               (.releases | length == 1) and .releases[0].app_name == "tgv" and
-              ("v" + .releases[0].app_version == $tag)
+              ("v" + .releases[0].app_version == $tag) and
+              (.announcement_is_prerelease or ((.announcement_changelog // "") | length > 0))
             ' plan-dist-manifest.json
           else
             dist plan --output-format=json > plan-dist-manifest.json
