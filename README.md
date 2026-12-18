@@ -25,7 +25,7 @@ TGV is a fast, native, and feature-rich genome browser suite pushing modern feat
 > TGV is in early development. Please [report bugs](https://github.com/zeqianli/tgv/issues), and we will fix them as soon as possible.
 
 - cargo: `cargo install tgv --locked && cargo install tgv-gui --locked`)
-- brew: `brew tap zeqianli/tgv && brew install tgv`
+- brew: `brew install tgv`
 - bioconda: `conda install bioconda::tgv`
 - Pre-built binaries: [GitHub Releases](https://github.com/zeqianli/tgv/releases/)
 
