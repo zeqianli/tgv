@@ -91,10 +91,11 @@ pub fn calculate_binned_coverage(
         }
         let total = base.total;
         let alt = if single_base_bins && total > 0 {
-            let depth = match base.reference {
-                b'A' | b'a' | b'G' | b'g' => base.c.max(base.t),
-                b'T' | b't' => base.a.max(base.c),
-                b'C' | b'c' => base.a.max(base.t),
+            let depth = match base.reference.to_ascii_uppercase() {
+                b'A' => base.c.max(base.g).max(base.t),
+                b'C' => base.a.max(base.g).max(base.t),
+                b'G' => base.a.max(base.c).max(base.t),
+                b'T' => base.a.max(base.c).max(base.g),
                 _ => 0,
             };
             if depth * MAX_DISPLAY_ALLELE_FREQUENCY_RECIPROCOL > total {
@@ -148,7 +149,44 @@ pub fn mean_depths(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gv_core::alignment::CoverageSchema;
+    use polars::df;
     use rstest::rstest;
+
+    #[rstest]
+    #[case::a_to_c(b'A', [7, 3, 0, 0])]
+    #[case::a_to_g(b'A', [7, 0, 3, 0])]
+    #[case::a_to_t(b'A', [7, 0, 0, 3])]
+    #[case::c_to_a(b'C', [3, 7, 0, 0])]
+    #[case::c_to_g(b'C', [0, 7, 3, 0])]
+    #[case::c_to_t(b'C', [0, 7, 0, 3])]
+    #[case::g_to_a(b'G', [3, 0, 7, 0])]
+    #[case::g_to_c(b'G', [0, 3, 7, 0])]
+    #[case::g_to_t(b'G', [0, 0, 7, 3])]
+    #[case::t_to_a(b'T', [3, 0, 0, 7])]
+    #[case::t_to_c(b'T', [0, 3, 0, 7])]
+    #[case::t_to_g(b'T', [0, 0, 3, 7])]
+    #[case::multiple_alternates(b'A', [5, 3, 2, 0])]
+    fn single_base_bins_highlight_largest_alternate(
+        #[case] reference: u8,
+        #[case] counts: [u64; 4],
+    ) {
+        let [a, c, g, t] = counts;
+        let data = df!(
+            CoverageSchema::POS => [1u64, 2],
+            CoverageSchema::REFERENCE_BASE => [reference, reference.to_ascii_lowercase()],
+            CoverageSchema::A => [a, a],
+            CoverageSchema::C => [c, c],
+            CoverageSchema::G => [g, g],
+            CoverageSchema::T => [t, t],
+            CoverageSchema::N => [0u64, 0],
+            CoverageSchema::TOTAL => [10u64, 10],
+            CoverageSchema::SOFTCLIP => [0u64, 0],
+        )
+        .unwrap();
+        let bins = calculate_binned_coverage(&CoverageTable { data }, 1, 2, 2).unwrap();
+        assert_eq!(bins, vec![vec![3, 3], vec![7, 7]]);
+    }
 
     #[rstest]
     #[case(0, 10)]
